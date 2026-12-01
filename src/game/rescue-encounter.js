@@ -29,7 +29,7 @@ export class RescueEncounter{
  interact(item){const a=this.entries.find(a=>a.n.id===item.id);return a?this.cuff(a):false;}
  follow(n){const e=this.e;if(!e.mission.patientReleased)return;n.speed=2.5;n.activity=null;const apart=n.floor!==e.floor,lift=e.hospitals[n.floor].lift,goal=apart?{x:lift.x,z:lift.faceZ-1.25}:{x:e.playerPos.x+.75,z:e.playerPos.z+.6};if(apart&&dist(n.pos,goal)<1){const arrival=e.systems.arrivalSpot(e.floor,n);if(arrival){n.floor=e.floor;n.pos.set(arrival.x,0,arrival.z);n.nextFollow=0;}}else if(dist(n.pos,goal)>1.5&&e.mission.elapsed>=(n.nextFollow||0)){e.routeNPC(n,goal);n.nextFollow=e.mission.elapsed+.8;}else if(dist(n.pos,goal)<1.5)n.path=[];}
  prepare(n){const a=this.entries.find(a=>a.n===n);if(!a||n.dead||!this.started)return false;const e=this.e,now=e.mission.elapsed;if(a.phase==='cuffed'){this.follow(n);return true;}if(a.phase==='surrendered'){n.path=[];n.activity='surrender';return true;}n.activity=null;n.reaction=0;
-  if(a.phase==='escaping'){const lift=e.hospitals[3].lift;lift.open=true;lift.closeTimer=2;if(now>=(a.routeAt||0)){e.routeNPC(n,{x:lift.x,z:lift.faceZ-1.25});a.routeAt=now+.8;}return true;}
+  if(a.phase==='escaping'){const lift=e.hospitals[3].lift;lift.open=true;lift.closeTimer=2;if(now>=(a.routeAt||0)){e.routeNPC(n,{x:lift.x,z:lift.faceZ-2.4});a.routeAt=now+.8;}return true;}
   if(a.injectAt!=null){n.path=[];return true;}
   if(a.phase==='peeking'){if(now>=a.peekUntil){a.goal={...a.coverGoal};a.phase='relocating';a.nextPeek=now+3;e.routeNPC(n,a.goal);}else if(dist(n.pos,a.goal)<.4)n.path=[];return true;}
   if(a.phase==='cover'&&now>=a.nextPeek&&e.floor===3){
@@ -44,7 +44,7 @@ export class RescueEncounter{
  }
  update(dt){const e=this.e,m=e.mission;if(m.result)return;if(!this.started&&e.floor===3)this.begin();if(!this.started)return;const now=m.elapsed,lift=e.hospitals[3].lift;
   for(const a of this.entries){const n=a.n;if(n.dead){if(a.prop)a.prop.visible=false;a.mist?.hide();continue;}if(!a.resists)continue;
-   if(e.floor===3&&a.phase==='escaping'&&dist(n.pos,{x:lift.x,z:lift.faceZ-1.25})<.7){this.fail('A resisting doctor reached the elevator and escaped.');return;}
+   if(n.floor===3&&a.phase==='escaping'&&lift.amount>.85&&Math.abs(n.pos.x-lift.x)<.8&&n.pos.z<lift.faceZ-.65&&n.pos.z>lift.faceZ-4){this.fail('A resisting doctor reached the elevator and escaped.');return;}
    if(now>=a.escapeAt&&a.phase!=='escaping'){a.phase='escaping';a.routeAt=0;n.speed=4.1;n.path=[];e.notify('A resisting doctor is heading for the elevator.','danger');}
    if(a.phase!=='escaping'&&n.injury?.wounds.length!==a.wounds){a.wounds=n.injury?.wounds.length;if(a.wounds){this.chooseCover(a);a.relocateAt=now+4;}}
    if(a.phase!=='escaping'&&now>=a.relocateAt){this.chooseCover(a);a.relocateAt=now+7+a.index;}

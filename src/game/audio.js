@@ -1,14 +1,15 @@
+import {isCountryPage} from './hospital-announcements.js';
 const smoothRange=(value,min,max)=>{const t=Math.max(0,Math.min(1,(value-min)/(max-min)));return t*t*(3-2*t);};
 import {weatherBuffer} from './weather-audio.js';
 import {countryVoice} from './country-voices.js';
 import {HospitalFoley,FOLEY_FILES} from './foley.js';
 import { assetUrl } from './asset-url.js';
-import { native,stopNativeSpeech } from '../mobile/platform.js';
+import { native,nativeAnnouncement,stopNativeSpeech } from '../mobile/platform.js';
 import { dialogueKey,ANNOUNCEMENT_LINES } from './life-rules.js';
 import {waitFor} from './startup.js';
 const AUDIO_REVISION='3.0.0';
 const DIALOGUE_MAX_BYTES=8*1024*1024,DIALOGUE_MAX_ENTRIES=32,DIALOGUE_MAX_PENDING=8;
-export const HOSPITAL_SAMPLE_FILES=Object.freeze({'coffee-stir':'/audio/coffee-stir-v336.mp3','rain-field':'/audio/rain-field-v313.mp3','ambulance-field':'/audio/ambulance-field-v315.mp3','car-engine':'/audio/car-engine-v315.mp3','car-road':'/audio/car-road-v315.mp3','flight-airplane':'/audio/flight-airplane.mp3','laugh-male':'/audio/laugh-male.mp3','laugh-female':'/audio/laugh-female.mp3',newborn:'/audio/newborn-cry.mp3',labor:'/audio/labor-groan.mp3',breathing:'/audio/labor-breathing.mp3',sneeze:'/audio/sneeze-human-v29.mp3','evacuation-scream':'/audio/evacuation-scream-v29.mp3',hawk:'/audio/hawk-v319.mp3',cough:'/audio/cough-warning.mp3',gasp:'/audio/witness-gasp.mp3','pain-female':'/audio/pain-female.mp3','pain-male':'/audio/pain-male.mp3','distress-female':'/audio/distress-female.mp3','distress-male':'/audio/distress-male.mp3',...FOLEY_FILES});
+export const HOSPITAL_SAMPLE_FILES=Object.freeze({'coffee-stir':'/audio/coffee-stir-v339.mp3','rain-field':'/audio/rain-field-v313.mp3','ambulance-field':'/audio/ambulance-field-v315.mp3','car-engine':'/audio/car-engine-v315.mp3','car-road':'/audio/car-road-v315.mp3','flight-airplane':'/audio/flight-airplane.mp3','laugh-male':'/audio/laugh-male.mp3','laugh-female':'/audio/laugh-female.mp3',newborn:'/audio/newborn-cry.mp3',labor:'/audio/labor-groan.mp3',breathing:'/audio/labor-breathing.mp3',sneeze:'/audio/sneeze-human-v29.mp3','evacuation-scream':'/audio/evacuation-scream-v29.mp3',hawk:'/audio/hawk-v319.mp3',cough:'/audio/cough-warning.mp3',gasp:'/audio/witness-gasp.mp3','pain-female':'/audio/pain-female.mp3','pain-male':'/audio/pain-male.mp3','distress-female':'/audio/distress-female.mp3','distress-male':'/audio/distress-male.mp3',...FOLEY_FILES});
 export const MACHINE_DURATIONS=Object.freeze({'blood-pressure':4.8,monitor:.65,ventilator:3.4,zap:.19});
 const disconnect=node=>{try{node?.disconnect();}catch{}};
 
@@ -163,6 +164,10 @@ export class HospitalAudio {
     if (name === 'reload') { this.noise(.08, .12, 2300); this.delay(() => this.noise(.12, .13, 1300), 480); }
     if (name === 'alarm') { this.tone(660, .3, .2); this.delay(() => this.tone(440, .3, .2), 320); }
   }
+  purchaseCoin(){
+    if(this.disposed||!this.settings?.volume)return;const Audio=globalThis.AudioContext||globalThis.webkitAudioContext;if(!this.ctx&&!Audio)return;const temporary=!this.ctx,ctx=this.ctx||new Audio(),epoch=this.controlEpoch;
+    Promise.resolve(ctx.resume()).then(()=>{if(this.disposed){if(temporary)ctx.close().catch(()=>{});return;}const now=ctx.currentTime,gain=ctx.createGain();gain.gain.value=this.settings.volume*.08;gain.connect(ctx.destination);for(const [delay,freq,duration]of [[0,2100,.08],[.025,3250,.06]]){const o=ctx.createOscillator(),g=ctx.createGain();o.type='triangle';o.frequency.value=freq;g.gain.setValueAtTime(1,now+delay);g.gain.exponentialRampToValueAtTime(.001,now+delay+duration);o.connect(g);g.connect(gain);o.onended=()=>{o.disconnect();g.disconnect();};o.start(now+delay);o.stop(now+delay+duration);}setTimeout(()=>{gain.disconnect();if(temporary)ctx.close().catch(()=>{});else if(!this.enabled&&this.controlEpoch===epoch)ctx.suspend().catch(()=>{});},160);}).catch(()=>{if(temporary)ctx.close().catch(()=>{});});
+  }
   coinStack(){if(!this.enabled||!this.ctx)return;this.tone(2100,.055,.065,'triangle');this.delay(()=>this.tone(3250,.035,.035,'sine'),18);this.noise(.025,.025,4200);}
   evacuationScream(person,position,offset=0){const cue=()=>{if(person?.gender==='female')this.playSample('evacuation-scream',position,.65);else this.playSample('distress-male',position,.48);};if(offset)this.delay(cue,offset*1000);else cue();}
   flight({elapsed=0}={}){
@@ -232,7 +237,7 @@ export class HospitalAudio {
     }
     const conversation=name.startsWith('voice-')&&!options.publicAddress;
     volume.gain.value=gain*(conversation&&this.paActive()?.28:1);volume.connect(this.lowpass);source.playbackRate.value=options.rate||1;
-    const record={source,panner,volume,filters,name,follow:options.follow,speakerId:options.speakerId,publicAddress:!!options.publicAddress,conversation,baseGain:gain,floor:options.publicAddress?undefined:position.floor};this.activeSamples.add(record);if(record.publicAddress)this.duckConversations();
+    const record={source,panner,volume,filters,name,startedAt:this.ctx.currentTime+(options.startDelay||0),follow:options.follow,speakerId:options.speakerId,publicAddress:!!options.publicAddress,conversation,baseGain:gain,floor:options.publicAddress?undefined:position.floor};this.activeSamples.add(record);if(record.publicAddress)this.duckConversations();
     source.onended=()=>this.releaseSample(record);
     if(this.activeSamples.size>24)this.releaseSample([...this.activeSamples].find(item=>!item.source.loop)||this.activeSamples.values().next().value,true);
     try{source.start(this.ctx.currentTime+(options.startDelay||0),options.offset||0);}catch{this.releaseSample(record,true);return null;}return record;
@@ -333,9 +338,10 @@ export class HospitalAudio {
     }catch(error){if(!options.publicAddress&&!take?.strict&&(!options.isCurrent||options.isCurrent())&&error?.name!=='AbortError'&&this.voiceIsCurrent(epoch,ctx,position))this.speak(take?.spokenText||text,person,gain,urgent?4:1);}
   }
   announce(text) {
-    if(this.disposed||!ANNOUNCEMENT_LINES.includes(text))return;
+    if(this.disposed||!this.enabled||!this.settings.speech||!this.settings.volume||!ANNOUNCEMENT_LINES.includes(text)&&!isCountryPage(text))return;
     const announcementSerial=this.announcementSerial=(this.announcementSerial||0)+1;
     for(const record of [...this.activeSamples])if(record.publicAddress)this.releaseSample(record,true);
+    if(isCountryPage(text)&&!ANNOUNCEMENT_LINES.includes(text)){if(this.ctx&&this.enabled){this.paChimeBuffer||=announcementChimeBuffer(this.ctx);this.sampleNodes('pa-chime',this.listenerPosition,.65,false,this.paChimeBuffer,{publicAddress:true});this.delay(()=>{if(announcementSerial===this.announcementSerial){if(native)nativeAnnouncement(text,this.settings.volume*.56);else this.speak(text,{gender:'female'},.8,4);}},780);}return;}
     return this.dialogue(text,{gender:'female',voiceRegion:'standard',voiceCountry:this.countryId,voiceRole:'staff',voicePlayMode:this.voicePlayMode,voiceOrdinal:0},text.includes('staff directory')?.46:.8,true,this.listenerPosition,{publicAddress:true,announcementSerial,rate:text.includes('staff directory')?.95:1});
   }
   update(dt, proximity, emergency, impairment, moving, running,footfalls=null) {

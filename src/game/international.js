@@ -24,7 +24,7 @@ export const LEGACY_COUNTRIES=[
 ].map(([id,name,city,lat,lon,hospital,accent,doctor,gender],index)=>({id,name,city,lat,lon,hospital,accent,doctor,gender,index}));
 const additions=[['russia','Russia','Moscow',55.75,37.62,'Eldervoss','#71849e','Dr. Elena Morozova','female'],['venezuela','Venezuela','Caracas',10.48,-66.9,'Aurivane','#ad896d','Dr. Lucia Montoya','female'],['romania','Romania','Bucharest',44.43,26.1,'Merivane','#b39b73','Dr. Andrei Ionescu','male'],['uganda','Uganda','Kampala',.35,32.58,'Elunara','#6fa6aa','Dr. Amina Namutebi','female']].map(([id,name,city,lat,lon,hospital,accent,doctor,gender])=>({id,name,city,lat,lon,hospital,accent,doctor,gender}));
 export const COUNTRIES=Object.keys(STORY_MISSIONS).map((id,index)=>({...([...LEGACY_COUNTRIES,...additions].find(c=>c.id===id)),index}));
-export const DEFAULT_HOSPITAL=Object.freeze({id:'default',name:'Default hospital',hospital:'Nhalewick',city:'Northline',doctor:'Dr. Elias Voss',gender:'male',accent:'#567989',index:0,default:true});
+export const DEFAULT_HOSPITAL=Object.freeze({id:'default',name:'Nhalewick',hospital:'Nhalewick',city:'Northline',doctor:'Dr. Elias Voss',gender:'male',accent:'#567989',index:0,default:true});
 export const countryId=id=>({egypt:'romania',somalia:'uganda'}[id]||id);
 export function completedCountries(save){
  if(Array.isArray(save.completedCountryIds))return COUNTRIES.filter(c=>save.completedCountryIds.map(countryId).includes(c.id)).map(c=>c.id);
@@ -32,7 +32,13 @@ export function completedCountries(save){
 }
 export function campaignProgress(save){return completedCountries(save).length;}
 export function campaignLevel(save){return save.playMode==='freestyle'?Math.max(1,(save.freeplayCompleted||0)+1):Math.max(1,(countryFor(save)?.index||0)+1);}
-export function countryFor(save){if(save.playMode==='freestyle')return COUNTRIES.find(c=>c.id===countryId(save.freeplayCountryId))||DEFAULT_HOSPITAL;return save.storyReplayId?(COUNTRIES.find(c=>c.id===countryId(save.storyReplayId))||COUNTRIES[0]):COUNTRIES.find(c=>!completedCountries(save).includes(c.id))||COUNTRIES.at(-1);}
+export function countryFor(save){
+ if(save.playMode==='freestyle')return COUNTRIES.find(c=>c.id===countryId(save.freeplayCountryId))||DEFAULT_HOSPITAL;
+ if(save.storyReplayId)return COUNTRIES.find(c=>c.id===countryId(save.storyReplayId))||COUNTRIES[0];
+ const departure=COUNTRIES.find(c=>c.id===countryId(save.pendingTravel?.from)),next=departure&&COUNTRIES[departure.index+1];
+ return next||COUNTRIES.find(c=>!completedCountries(save).includes(c.id))||COUNTRIES.at(-1);
+}
+
 // Temporary exploration access requested by the owner. Set false to restore Story locks.
 export const STORY_EXPLORATION_UNLOCKED=true;
 export function storyCountries(save){return STORY_EXPLORATION_UNLOCKED?COUNTRIES:unlockedCountries(save);}
@@ -51,7 +57,7 @@ export function recordInternationalResult(save,mission,success){
  if(success&&mission.playMode==='story'){
  if(!save.completedCountryIds.includes(mission.country.id))save.completedCountryIds.push(mission.country.id);
  save.campaignCompleted=save.completedCountryIds.length;save.countryId=mission.country.id;save.storyReplayId=null;
- if(save.campaignCompleted<COUNTRIES.length)save.pendingTravel={from:mission.country.id,to:countryFor({...save,playMode:'story'}).id};
+ const next=COUNTRIES[mission.country.index+1];save.pendingTravel=next?{from:mission.country.id,to:next.id}:null;
  }
 }
 export function lateContactRound(level,attempt){if(level<5)return null;const slot=Math.max(0,attempt)%10;return [0,2,4,7,9].includes(slot);}
@@ -59,12 +65,12 @@ export function lateContactRound(level,attempt){if(level<5)return null;const slo
 // Derive a departure from the completed result, never the mutable menu selection.
 export function nextFlight(result,save){
  if(!result?.success||result.playMode!=='story')return null;
- const from=COUNTRIES.find(c=>c.id===result.countryId),to=countryFor({...save,playMode:'story'});
- return from&&to&&from.id!==to.id&&completedCountries(save).includes(from.id)&&campaignProgress(save)<COUNTRIES.length?{from,to}:null;
+ const from=COUNTRIES.find(c=>c.id===result.countryId),to=from&&COUNTRIES[from.index+1];
+ return from&&to&&from.id!==to.id&&completedCountries(save).includes(from.id)?{from,to}:null;
 }
 
 export function pendingFlight(save){
- if(save.storyReplayId||save.playMode!=='story'||!save.pendingTravel||campaignProgress(save)>=COUNTRIES.length)return null;
- const from=COUNTRIES.find(c=>c.id===save.pendingTravel.from),to=countryFor(save);
+ if(save.storyReplayId||save.playMode!=='story'||!save.pendingTravel)return null;
+ const from=COUNTRIES.find(c=>c.id===save.pendingTravel.from),to=from&&COUNTRIES[from.index+1];
  return from&&completedCountries(save).includes(from.id)&&from.id!==to.id?{from,to}:null;
 }

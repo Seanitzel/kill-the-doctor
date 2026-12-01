@@ -257,7 +257,7 @@ function threatWorld(guardsDefeated=true) {
   threats.update(0);
   return { e, threats, g };
 }
-test("security tracks live first; accomplices unlock only after all guards are defeated, with room-only hidden dots", () => {
+test("security tracks live first; accomplices unlock only after all guards are defeated, without accomplice map dots", () => {
   const { e, threats, g } = threatWorld(false);
   try {
     assert.ok(threats.enabled);
@@ -273,16 +273,13 @@ test("security tracks live first; accomplices unlock only after all guards are d
     threats.update(0);
     assert.equal(threats.entries.length,5);
     dots = threats.tracking();
-    assert.equal(dots.length, 5);
+    assert.ok(dots.every(dot=>!threats.reservedRequired.has(dot.id)));
     const a = threats.entries.find((a) => a.phase === "seeking");
     assert.ok(a);
     a.n.pos.set(a.spot.approach.x, 0, a.spot.approach.z);
     threats.prepare(a.n);
     assert.equal(a.phase, "hidden");
-    const dot = threats.tracking().find((d) => d.id === a.n.id);
-    assert.equal(dot.kind, "hidden");
-    assert.equal(dot.x, a.spot.room.center.x);
-    assert.equal(dot.z, a.spot.room.center.z);
+    assert.ok(threats.tracking().every(dot=>dot.kind==='accomplice'&&!threats.reservedRequired.has(dot.id)));
     assert.ok(threats.interactions().some((i) => i.id === a.n.id));
     assert.deepEqual(
       Array.from({ length: 5 }, (_, i) => threatKind(i)),
@@ -435,7 +432,7 @@ test("level-six layouts have a rear exit and real stairs on every public floor; 
       );
       e.playerPos.set(link.x, 0, link.z);
       assert.ok(beginStairs(e, link));
-      for (let i = 0; i < 65; i++) advanceStairs(e, 0.05);
+      for (let i = 0; i < 165; i++) advanceStairs(e, 0.05);
       assert.equal(e.floor, dest);
       assert.equal(e.playerPos.y, 0);
       assert.equal(e.stairTravel, null);

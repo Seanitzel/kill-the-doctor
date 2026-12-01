@@ -10,8 +10,8 @@ test('all eight regular outfit meshes and material settings exactly match the pr
 });
 
 
-test('five male and four female premiums have distinct rigged garments, correct footwear and no included weapons',async()=>{
- assert.equal(premiumOutfitsFor('male').length,5);assert.equal(premiumOutfitsFor('female').length,4);
+test('five male and five female premiums have distinct rigged garments, correct footwear and no included weapons',async()=>{
+ assert.equal(premiumOutfitsFor('male').length,5);assert.equal(premiumOutfitsFor('female').length,5);
  for(const gender of ['male','female']){const assets=assetsFor(gender,await realModel(gender==='male'?'adrian':'alex'));for(const outfit of premiumOutfitsFor(gender)){const a=makePlayer(assets,gender,{...defaultAppearance(),gender,outfit:outfit.id,accent:outfit.color,pants:outfit.pants,shoes:outfit.shoes});try{assert.equal(a.model.userData.premiumOutfit,outfit.id);let own=0;a.model.traverse(o=>{if(o.userData.premiumOutfit)own++;if(o.isMesh)assert.ok([...o.geometry.attributes.position.array].every(Number.isFinite));assert.doesNotMatch(o.name,/rifle|pistol|gun|weapon/i);});assert.ok(own>3);for(let frame=0;frame<30;frame++){a.animate(frame/30,2,.033);a.root.rotation.y=frame/10;a.root.updateMatrixWorld(true);assert.ok(new T.Box3().setFromObject(a.root,true).max.y<2.1);}if(outfit.id==='latex'){assert.ok(a.model.getObjectByName('Wolf3D_Outfit_Footwear').visible);assert.equal(a.model.getObjectByName('Premium pointed pump Left'),undefined);}else if(gender==='female')assert.ok(a.model.getObjectByName(outfit.id==='white-jumpsuit'?'Premium tall lace-up platform boot Left':'Premium pointed pump Left'));}finally{a.dispose();}}disposeCharacterAssets(assets);}
 });
 

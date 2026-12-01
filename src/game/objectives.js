@@ -19,13 +19,14 @@ export class AssignmentObjectives{
     if(m.photoOnly){this.cameraProp=new THREE.Group();this.cameraProp.name='evidence-camera';e.player.root.add(this.cameraProp);const body=material('#202c34'),glass=material('#5f9cbb',{metalness:.5,roughness:.15});mesh('box',body,[.22,.14,.08],[0,0,0],this.cameraProp);const lens=mesh('cylinder',body,[.057,.11,.057],[0,0,.07],this.cameraProp);lens.rotation.x=Math.PI/2;mesh('sphere',glass,[.05,.05,.012],[0,0,.13],this.cameraProp);mesh('box',glass,[.14,.085,.006],[0,0,-.043],this.cameraProp);this.cameraProp.visible=false;this.cameraGrip=new THREE.Vector3();}
     if(!m.china){
     const records=evidenceRoom(m.country),maintenance=e.levels[0].rooms.find(r=>r.kind==='utility');
-    this.keyOffices.add('basement','Basement access pass',records);
+    if(m.type!=='rescue')this.keyOffices.add('basement','Basement access pass',records);
     if(m.type!=='rescue')this.keyOffices.add('theatre','Theatre key',maintenance);
     if(m.type==='rescue'){
       const nav=e.systems.navigationFor(0),start=nav.nearest(maintenance.center).point;
       const nurse=e.spawnNPC({name:'Nurse Ellis Morgan',role:'Maintenance clinician',gender:'male',skin:'#987052',hair:'#2d2520',accent:'#8bbbd8'},'nurse',0,start,null,'maintenance-key-carrier',{fixed:true});
       nurse.activity=null;nurse.room=null;nurse.wait=0;nurse.keyCarrier=true;nurse.speed=2.35;this.keyCarrier=nurse;
       this.errands=['office','cafe','bathroom','utility'].map(kind=>{const room=e.levels[0].rooms.find(r=>r.kind===kind)||maintenance;return{room,kind,goal:nav.nearest({x:room.center.x+(kind==='bathroom'?1:0),z:room.center.z+1.1}).point};});this.errandIndex=0;this.errandWait=0;
+      const guard=e.npcs.find(n=>n.role==='security'&&n.floor===0&&!n.dead)||e.spawnNPC({name:'Security officer',gender:'male',accent:'#344d65'},'security',0,nav.nearest({x:0,z:18}).point,null,'basement-key-security');guard.basementKeyCarrier=true;guard.room=null;guard.activity=null;guard.speed=2.65;this.basementGuard=guard;this.guardPatrol=0;this.guardRouteAt=0;
     }
     for(const original of PHOTO_SITES){const spec=original.id==='ledger'?{...original,floor:records.floor,roomKind:records.kind}:original;const room=original.id==='ledger'?records:e.levels[spec.floor].rooms.find(r=>r.kind===spec.roomKind),site={...spec,x:room.center.x,y:1.35,z:room.center.z,room};
       if(spec.id!=='theatre'){const board=new THREE.Group();board.position.set(site.x,1.28,site.z);this.props.add(board);board.userData.floor=spec.floor;mesh('box',material('#334c60'),[.68,.7,.04],[0,0,0],board);mesh('box',material('#ece9da'),[.58,.6,.045],[0,0,.025],board);for(let i=0;i<6;i++)mesh('box',material(i===3?'#9f4d4d':'#4e626a'),[.4,.018,.005],[0,.19-i*.075,.052],board);mesh('box',material('#617986'),[.07,1.3,.07],[0,-.6,0],board);site.z+=.08;}
@@ -84,7 +85,15 @@ export class AssignmentObjectives{
     m.photograph(site.id);if(e.renderer?.domElement){e.renderer.render(e.scene,e.camera);const photo=document.createElement('canvas');photo.width=320;photo.height=180;photo.getContext('2d')?.drawImage(e.renderer.domElement,0,0,320,180);m.photoImages[site.id]=photo.toDataURL('image/jpeg',.72);}
     e.audio.sound('clue');e.hooks.shot?.();e.notify(`Photograph saved · ${site.label} (${m.photos.length}/3)`,'clue');e.emitHUD();return true;
   }
+  distractGuard(n){if(n!==this.basementGuard||n.dead)return false;const e=this.e;if(distance(n.pos,e.playerPos)>2.5||n.floor!==e.floor)return false;n.distractedUntil=e.mission.elapsed+4;n.path=[];n.visual.root.rotation.y=Math.atan2(n.pos.x-e.playerPos.x,n.pos.z-e.playerPos.z);e.life?.speak(n,'Excuse me. You startled me.',true);e.notify('The guard is checking the corridor. Watch for witnesses.');return true;}
+  snatchBasement(n){const e=this.e;if(n!==this.basementGuard||n.dead||n.floor!==e.floor||e.mission.keys.includes('basement')||distance(n.pos,e.playerPos)>2.3)return false;
+    const sees=person=>{const dx=e.playerPos.x-person.pos.x,dz=e.playerPos.z-person.pos.z,d=Math.hypot(dx,dz);return d<.15||(dx*Math.sin(person.visual.root.rotation.y)+dz*Math.cos(person.visual.root.rotation.y))/d>.15;};
+    if(!e.crouched||sees(n)||e.npcs.some(o=>o!==n&&!o.dead&&!o.evacuated&&!o.blind&&!o.lying&&!o.baby&&o.floor===e.floor&&distance(o.pos,e.playerPos)<6&&sees(o)&&e.lineOfSight(o.pos,e.playerPos,e.floor))){e.mission.finish(false,'The basement-key theft was witnessed. Security intercepted you.');e.finish();return false;}
+    e.mission.collectKey('basement');e.audio.sound('clue');e.notify('Basement key snatched from security.','clue');return true;
+  }
   prepareNPC(n){
+    if(n===this.basementGuard&&!this.e.mission.keys.includes('basement')){const e=this.e,now=e.mission.elapsed;n.wait=0;if(now<(n.distractedUntil||0)){n.path=[];n.activity='rest';return true;}n.activity=null;n.speed=2.65;const goals=[{x:0,z:18},{x:-21,z:0},{x:0,z:-18},{x:21,z:0}],goal=e.systems.navigationFor(0).nearest(goals[this.guardPatrol%goals.length]).point;if(distance(n.pos,goal)<.6){this.guardPatrol++;this.guardRouteAt=0;}if(now>=this.guardRouteAt){e.routeNPC(n,goal);this.guardRouteAt=now+1.2;}return true;}
+
     if(n===this.keyCarrier&&!this.e.mission.keys.includes('theatre')){
       const e=this.e,task=this.errands[this.errandIndex%this.errands.length],now=e.mission.elapsed;n.activity=null;n.wait=0;
       if(distance(n.pos,task.goal)<.5){n.path=[];n.activity=task.kind==='bathroom'?'rest':task.kind==='cafe'?'drink':'examine';if(!this.errandWait){this.errandWait=now+(task.kind==='bathroom'?10:5);n.visual.root.rotation.y=task.kind==='bathroom'?Math.PI:0;}if(now>=this.errandWait){this.errandWait=0;this.errandIndex++;n.path=[];this.errandRoute=0;}}

@@ -16,7 +16,7 @@ export function fitPremium(model,person,item,h){
   geo.setAttribute('skinIndex',new T.Uint16BufferAttribute(si,4));geo.setAttribute('skinWeight',new T.Float32BufferAttribute(sw,4));const o=new T.SkinnedMesh(geo,m);o.name='Premium '+name;o.position.copy(top.position);o.quaternion.copy(top.quaternion);o.scale.copy(top.scale);o.skeleton=top.skeleton;o.bindMode=top.bindMode;o.bindMatrix.copy(top.bindMatrix);o.bindMatrixInverse.copy(top.bindMatrixInverse);top.parent.add(o);o.updateWorldMatrix(true,false);const inverse=o.matrixWorld.clone().invert().multiply(model.matrixWorld),p=geo.attributes.position;for(let i=0;i<p.count;i++){const v=new T.Vector3().fromBufferAttribute(p,i).applyMatrix4(inverse).applyMatrix4(inverseSkinMatrix(o,i));p.setXYZ(i,v.x,v.y,v.z);}geo.computeVertexNormals();geo.computeBoundingBox();geo.computeBoundingSphere();o.castShadow=o.receiveShadow=true;o.frustumCulled=false;o.userData.appearanceOwned=true;return own(o);
  }
  const torsoWeights=p=>{const t=T.MathUtils.clamp((p.y-hips.y)/(shoulder.y-hips.y),0,1);return [['Spine2',t],['Hips',1-t]];};
- function rings(rows,{start=0,end=Math.PI*2,centerZ=neck.z+.015,slit=false}={}){const v=[],uv=[],idx=[],count=40;for(let row=0;row<rows.length;row++)for(let i=0;i<=count;i++){const[y,rx,rz]=rows[row],a=start+i/count*(end-start);v.push(Math.cos(a)*rx,y,centerZ+Math.sin(a)*rz);uv.push(i/count,row/(rows.length-1));if(row&&i&&!(slit&&row<3&&i>=9&&i<=12)){const b=row*(count+1)+i;idx.push(b,b-1,b-count-2,b,b-count-2,b-count-1);}}const g=new T.BufferGeometry();g.setAttribute('position',new T.Float32BufferAttribute(v,3));g.setAttribute('uv',new T.Float32BufferAttribute(uv,2));g.setIndex(idx);return g;}
+ function rings(rows,{start=0,end=Math.PI*2,centerZ=neck.z+.015,slit=false,openV=false}={}){const v=[],uv=[],idx=[],count=40;for(let row=0;row<rows.length;row++)for(let i=0;i<=count;i++){const[y,rx,rz]=rows[row],gap=openV?Math.asin(T.MathUtils.clamp((y-(shoulder.y-.25))*.42/Math.max(rx,.01),0,.92)):0,a=(openV?Math.PI/2+gap:start)+i/count*(openV?Math.PI*2-2*gap:end-start);v.push(Math.cos(a)*rx,y,centerZ+Math.sin(a)*rz);uv.push(i/count,row/(rows.length-1));if(row&&i&&!(slit&&row<3&&i>=9&&i<=12)){const b=row*(count+1)+i;idx.push(b,b-1,b-count-2,b,b-count-2,b-count-1);}}const g=new T.BufferGeometry();g.setAttribute('position',new T.Float32BufferAttribute(v,3));g.setAttribute('uv',new T.Float32BufferAttribute(uv,2));g.setIndex(idx);return g;}
  for(const o of [top,bottom])if(o){for(const key of ['map','normalMap','roughnessMap','metalnessMap','aoMap'])o.material[key]=null;o.material.color.set(o===bottom?person.pants||item.pants:colour);o.material.roughness=fabric.roughness;o.material.metalness=fabric.metalness;}
  if(['black-tie','navy-pantsuit','black-skirt-suit'].includes(id)){
   fitOutfit(model,top,'suit',colour);
@@ -25,11 +25,22 @@ export function fitPremium(model,person,item,h){
   // Continuous, weighted body shell; an actual fitted suit rather than a flat overlay.
   top.visible=false;
   const waist=female?radius*.80:radius*.94;
-  skinned(rings([[hips.y-.04,radius*.99,.120],[hips.y+.11,waist,.116],[shoulder.y-.13,radius*1.01,.138],[shoulder.y+.01,radius,.109],[neck.y+.025,.060,.055]]),torsoWeights,['shearling','biker','camel-coat'].includes(id)?mat(id==='shearling'?'#d8ccb8':'#12161e'):fabric,'fitted '+item.base);
+  const torsoRows=[[hips.y-.04,radius*.99,.120],[hips.y+.11,waist,.116],[shoulder.y-.25,radius*.93,.130],[shoulder.y-.19,radius*.98,.139],[shoulder.y-.13,radius*1.01,.138],[shoulder.y-.06,radius,.125],[shoulder.y+.01,radius,.109],[neck.y+.025,.060,.055]];
+  if(id==='latex'){
+   // Skin exists only inside the open V, so its natural chest contour cannot
+   // poke through the surrounding latex when the upper body bends.
+   const vertices=[],faces=[],rows=28,columns=24,start=shoulder.y-.25,end=neck.y+.025;
+   for(let row=0;row<=rows;row++){const y=T.MathUtils.lerp(start,end,row/rows),hi=torsoRows.findIndex(r=>r[0]>=y),lo=Math.max(0,hi-1),a=torsoRows[lo],b=torsoRows[Math.max(0,hi)],t=(y-a[0])/Math.max(.001,b[0]-a[0]),rx=T.MathUtils.lerp(a[1],b[1],t),rz=T.MathUtils.lerp(a[2],b[2],t),width=Math.min(rx*.92,(y-start)*.42)*.985;
+    for(let col=0;col<=columns;col++){const x=T.MathUtils.lerp(-width,width,col/columns),bust=Math.exp(-Math.pow((y-(shoulder.y-.12))/.095,2)),curve=.012*(Math.exp(-Math.pow((x-.055)/.044,2))+Math.exp(-Math.pow((x+.055)/.044,2)))-.006*Math.exp(-Math.pow(x/.020,2));vertices.push(x,y,neck.z+.015+rz*Math.sqrt(Math.max(0,1-x*x/(rx*rx)))-.006+bust*curve);if(row&&col){const d=row*(columns+1)+col,a=d-columns-2,b=a+1,c=d-1;faces.push(a,b,c,b,d,c);}}
+   }
+   const chestSkin=new T.BufferGeometry();chestSkin.setAttribute('position',new T.Float32BufferAttribute(vertices,3));chestSkin.setIndex(faces);skinned(chestSkin,torsoWeights,mat(person.skin||'#d4ad8d',{roughness:.9}),'open neckline skin');
+  }
+
+  skinned(rings(id==='latex'?torsoRows:[[hips.y-.04,radius*.99,.120],[hips.y+.11,waist,.116],[shoulder.y-.13,radius*1.01,.138],[shoulder.y+.01,radius,.109],[neck.y+.025,.060,.055]],{openV:id==='latex'}),torsoWeights,['shearling','biker','camel-coat','brown-coat-skirt'].includes(id)?mat(id==='shearling'?'#d8ccb8':'#12161e'):fabric,'fitted '+item.base);
   fitSuitSleeves(model,top,fabric);
-  const collar=rings([[neck.y-.035,.062,.060],[neck.y+.048,.059,.056]]);skinned(collar,()=>[['Neck',1]],['shearling','biker','camel-coat'].includes(id)?black:fabric,'turtleneck collar');
-  if(['shearling','biker','camel-coat'].includes(id)){
-   const hem=hips.y-(id==='camel-coat'?.46:.10),rows=[[hem,radius*(id==='camel-coat'?1.2:1.03),id==='camel-coat'?.20:.145],[hips.y+.10,radius*1.04,.15],[shoulder.y-.12,radius*1.08,.16],[shoulder.y+.03,radius*1.05,.12]],coat=rings(rows,{start:Math.PI*.5+.21,end:Math.PI*2.5-.21});skinned(coat,torsoWeights,fabric,id==='camel-coat'?'open camel overcoat':'open '+id+' jacket');
+  const collar=rings([[neck.y-.035,.062,.060],[neck.y+.048,.059,.056]]);if(id!=='latex')skinned(collar,()=>[['Neck',1]],['shearling','biker','camel-coat','brown-coat-skirt'].includes(id)?black:fabric,'turtleneck collar');
+  if(['shearling','biker','camel-coat','brown-coat-skirt'].includes(id)){
+   const hem=hips.y-(['camel-coat','brown-coat-skirt'].includes(id)?.51:.10),rows=[[hem,radius*(['camel-coat','brown-coat-skirt'].includes(id)?1.2:1.03),['camel-coat','brown-coat-skirt'].includes(id)?.20:.145],[hips.y+.10,radius*1.04,.15],[shoulder.y-.12,radius*1.08,.16],[shoulder.y+.03,radius*1.05,.12]],coat=rings(rows,{start:Math.PI*.5+(id==='brown-coat-skirt'?.65:.21),end:Math.PI*2.5-(id==='brown-coat-skirt'?.65:.21)});skinned(coat,torsoWeights,fabric,id==='camel-coat'?'open camel overcoat':'open '+id+' jacket');
    for(const side of[-1,1]){const points=[[side*.04,neck.y-.025],[side*.12,shoulder.y+.03],[side*.09,shoulder.y-.14],[side*.035,shoulder.y-.22]];const shape=new T.Shape(points.map(p=>new T.Vector2(...p))),g=new T.ShapeGeometry(shape);g.translate(0,0,neck.z+.175);add(g,'Spine2',id==='shearling'?cream:fabric,id+' folded lapel');if(id==='biker'){tube(new T.Vector3(side*.04,hips.y+.03,neck.z+.17),new T.Vector3(side*.11,shoulder.y-.11,neck.z+.17),.003,.003,'Spine2',silver,'diagonal metal zipper');box([.08,.005,.007],[side*.095,hips.y+.17,neck.z+.17],'Spine1',silver,'zip pocket');}}
    if(id==='shearling'){
     skinned(rings([[hem-.005,radius*1.04,.15],[hem+.04,radius*1.04,.15]]),torsoWeights,cream,'cream shearling hem');
@@ -41,31 +52,32 @@ export function fitPremium(model,person,item,h){
  // Premium trousers use a close, anatomically weighted leg cut. The original
  // regular collection's trouser meshes are retained byte-for-byte elsewhere.
  if(bottom)bottom.visible=false;
- const legFabric=id==='black-skirt-suit'?mat('#302c31',{roughness:.9}):mat(person.pants||item.pants,{roughness:id==='latex'?.15:.82,metalness:id==='latex'?.12:0});
+ const legFabric=['black-skirt-suit','brown-coat-skirt'].includes(id)?mat('#302c31',{roughness:.9}):mat(person.pants||item.pants,{roughness:id==='latex'?.15:.82,metalness:id==='latex'?.12:0});
  for(const side of ['Left','Right']){
-  const thigh=point(model,side+'UpLeg'),knee=point(model,side+'Leg'),ankle=point(model,side+'Foot'),heel=female&&['navy-pantsuit','black-skirt-suit'].includes(id),end=heel?ankle.y+.12:ankle.y+.025;
+  const thigh=point(model,side+'UpLeg'),knee=point(model,side+'Leg'),ankle=point(model,side+'Foot'),heel=female&&['navy-pantsuit','black-skirt-suit','brown-coat-skirt'].includes(id),end=heel?ankle.y+.12:ankle.y+.025;
   const rows=[[hips.y+.025,female?.106:.118],[thigh.y-.09,female?.098:.108],[knee.y+.075,female?.077:.087],[knee.y-.075,female?.068:.077],[end,female?.048:.061]],v=[],uv=[],idx=[],count=24;
   for(let row=0;row<rows.length;row++)for(let i=0;i<=count;i++){const [y,r]=rows[row],t=T.MathUtils.clamp((thigh.y-y)/(thigh.y-ankle.y),0,1),center=thigh.clone().lerp(ankle,t),a=i/count*Math.PI*2;v.push(center.x+Math.cos(a)*r,y,center.z+Math.sin(a)*r*.94);uv.push(i/count,row/4);if(row&&i){const b=row*(count+1)+i;idx.push(b,b-1,b-count-2,b,b-count-2,b-count-1);}}
   const g=new T.BufferGeometry();g.setAttribute('position',new T.Float32BufferAttribute(v,3));g.setAttribute('uv',new T.Float32BufferAttribute(uv,2));g.setIndex(idx);
   const weights=p=>{const hip=T.MathUtils.smoothstep(p.y,thigh.y-.04,hips.y+.025),lower=1-T.MathUtils.smoothstep(p.y,knee.y-.08,knee.y+.10);return [['Hips',hip],[side+'UpLeg',(1-hip)*(1-lower)],[side+'Leg',(1-hip)*lower]];};
   skinned(g,weights,legFabric,id==='black-skirt-suit'?'fitted hosiery '+side:'tailored trousers '+side);
-  if(heel){const a=ankle.clone().setY(end+.01),b=ankle.clone().setY(.075);tube(a,b,.040,.034,side+'Foot',id==='black-skirt-suit'?legFabric:mat(person.skin||'#d4ad8d'),'visible ankle '+side);}
+  if(heel){const a=ankle.clone().setY(end+.01),b=ankle.clone().setY(.075);tube(a,b,.040,.034,side+'Foot',['black-skirt-suit','brown-coat-skirt'].includes(id)?legFabric:mat(person.skin||'#d4ad8d'),'visible ankle '+side);}
  }
- if(id==='black-skirt-suit'){
+ if(['black-skirt-suit','brown-coat-skirt'].includes(id)){
 
   const rows=[];for(let i=0;i<=8;i++){const t=i/8;rows.push([hips.y-.47+t*.54,radius*(1.02-.10*t),.132]);}
-  skinned(rings(rows,{slit:true}),p=>{const left=T.MathUtils.smoothstep(p.x,-.10,.10),hip=T.MathUtils.smoothstep(p.y,hips.y-.18,hips.y+.05);return [['Hips',hip],['LeftUpLeg',(1-hip)*left],['RightUpLeg',(1-hip)*(1-left)]];},fabric,'tailored skirt with side slit');
+  skinned(rings(rows,{slit:id!=='brown-coat-skirt'}),p=>{const left=T.MathUtils.smoothstep(p.x,-.10,.10),hip=T.MathUtils.smoothstep(p.y,hips.y-.18,hips.y+.05);const hold=id==='brown-coat-skirt'?.85+.15*hip:hip;return [['Hips',hold],['LeftUpLeg',(1-hold)*left],['RightUpLeg',(1-hold)*(1-left)]];},id==='brown-coat-skirt'?mat(person.pants||item.pants,{roughness:.96}):fabric,id==='brown-coat-skirt'?'denim knee skirt':'tailored skirt with side slit');
  }
  if(['white-jumpsuit','latex'].includes(id)){
   // Source trousers preserve their full leg skinning and match the upper shell.
-  const zipStart=new T.Vector3(0,hips.y+.1,neck.z+.147),zipEnd=new T.Vector3(0,neck.y+.02,neck.z+.063);tube(zipStart,zipEnd,.0022,.0022,'Spine2',silver,'front zip');
+  const zipStart=new T.Vector3(0,hips.y+.1,neck.z+.147),zipEnd=new T.Vector3(0,id==='latex'?shoulder.y-.25:neck.y+.02,id==='latex'?neck.z+.151:neck.z+.063);if(id==='latex')for(const side of [-1,1])tube(zipEnd,new T.Vector3(side*.11,neck.y-.025,neck.z+.075),.0022,.0022,'Spine2',silver,'open V zipper edge');tube(zipStart,zipEnd,.0022,.0022,'Spine2',silver,'front zip');
  }
  if(['midnight-chain','white-jumpsuit','black-tie','camel-coat'].includes(id)){
   skinned(rings([[hips.y+.025,radius*1.015,.13],[hips.y+.061,radius*1.015,.13]]),()=>[['Hips',1]],black,'waist belt');box([.045,.04,.012],[0,hips.y+.044,neck.z+.153],'Hips',silver,'belt buckle');
  }
  if(id==='midnight-chain'){const curve=new T.CatmullRomCurve3([new T.Vector3(-.07,hips.y+.05,neck.z+.15),new T.Vector3(-.14,hips.y-.11,neck.z+.18),new T.Vector3(-.19,hips.y-.08,neck.z+.12),new T.Vector3(-.20,hips.y+.03,neck.z+.045)]);add(new T.TubeGeometry(curve,32,.003,6,false),'Hips',silver,'silver waist chain');}
  if(id==='white-jumpsuit')for(const side of['Left','Right']){const thigh=point(model,side+'UpLeg'),knee=point(model,side+'Leg'),y=thigh.y-.18,x=thigh.x;const strap=rings([[y-.012,.116,.115],[y+.012,.116,.115]],{centerZ:thigh.z});const attr=strap.attributes.position;for(let i=0;i<attr.count;i++)attr.setX(i,attr.getX(i)+x);skinned(strap,()=>[[side+'UpLeg',1]],black,'empty thigh holster strap '+side);box([.068,.17,.04],[x+(side==='Left'?1:-1)*.095,y+.025,thigh.z],side+'UpLeg',black,'empty thigh holster '+side);}
- if(['shearling','black-skirt-suit','latex'].includes(id))model.traverse(o=>{if(o.userData.nativeHand){o.material.color.set(id==='shearling'?'#553d2d':'#17191e');o.userData.premiumGlove=id;}});
+ if(['shearling','black-skirt-suit','latex','brown-coat-skirt'].includes(id))model.traverse(o=>{if(o.userData.nativeHand){o.material.color.set(id==='shearling'?'#553d2d':'#17191e');o.userData.premiumGlove=id;}});
+ if(id==='brown-coat-skirt'){fittedGlasses(model,skin,meshes.filter(o=>o.material?.name.includes('Wolf3D_Eye')),true);}
  if(id==='biker'){
   for(const o of meshes)if(o.material?.name.includes('Glasses'))o.visible=false;
   const eyes=meshes.filter(o=>o.material?.name.includes('Wolf3D_Eye')).flatMap(o=>coordinates(o,model).points),centers=[];
@@ -79,8 +91,8 @@ export function fitPremium(model,person,item,h){
   if(footwear)footwear.visible=false;
   for(const side of ['Left','Right']){
    const ankle=point(model,side+'Foot'),knee=point(model,side+'Leg'),shoe=mat(person.shoes||item.shoes,{roughness:.42}),heel=female&&id!=='white-jumpsuit';
-   const shape=new T.SphereGeometry(1,24,12);shape.scale(heel?.052:.068,heel?.043:.060,heel?.145:.15);shape.translate(ankle.x,.08,ankle.z+.055);add(shape,side+'Foot',shoe,heel?'pointed pump '+side:'leather boot foot '+side);
-   if(heel){box([.018,.085,.020],[ankle.x,.045,ankle.z-.035],side+'Foot',shoe,'slender high heel '+side);}
+   const shape=new T.SphereGeometry(1,24,12);shape.scale(heel?.052:.068,heel?.043:.060,heel?.145:.15);if(id==='brown-coat-skirt'){const p=shape.attributes.position;for(let i=0;i<p.count;i++){const z=p.getZ(i);if(z>.035)p.setX(i,p.getX(i)*(1-.6*(z-.035)/.11));}}shape.translate(ankle.x,.08,ankle.z+.055);add(shape,side+'Foot',shoe,heel?'pointed pump '+side:'leather boot foot '+side);
+   if(heel){box([.018,id==='brown-coat-skirt'?.045:.085,.020],[ankle.x,id==='brown-coat-skirt'?.025:.045,ankle.z-.035],side+'Foot',shoe,'slender high heel '+side);}
    else{
     const high=id==='white-jumpsuit',height=high?knee.y-ankle.y-.025:.15,shaft=new T.CylinderGeometry(high?.074:.063,.067,height,24,3,true);shaft.translate(ankle.x,ankle.y+height/2,ankle.z);add(shaft,side+'Leg',shoe,(high?'tall lace-up platform boot ':'lace-up ankle boot ')+side);
     box([.136,high?.055:.028,.29],[ankle.x,high?.034:.018,ankle.z+.05],side+'Foot',mat('#11151a'),'lug sole '+side);

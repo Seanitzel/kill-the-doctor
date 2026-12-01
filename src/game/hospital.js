@@ -55,7 +55,9 @@ export function buildHospital(layout, m, site=null, interior=null, {story=!!inte
   for (const cell of layout.cells.values()) {
     const { x, z } = world(cell.x, cell.z);
     if(layout.floor===0&&(cell.z>=23||layout.expanded&&cell.z<3&&cell.x<10)){cube(m.dark,x,-.075,z,TILE,.15,TILE);continue;}
-    cube(m.floor, x, -.075, z, TILE, .15, TILE); if(!(layout.expanded&&cell.x<2))cube(m.ceiling, x, 3.68, z, TILE, .12, TILE);
+    const shaft=layout.expanded&&cell.x<2&&cell.z<=5,ids=layout.publicFloors||[0,1,2],down=ids.indexOf(layout.floor)>0,top=ids.at(-1)===layout.floor;
+    if(!shaft||!down)cube(m.floor,x,-.075,z,TILE,.15,TILE);else if(cell.z===5)cube(m.floor,x,-.075,-17.15,TILE,.15,1.3);
+    if(!shaft||top)cube(m.ceiling, x, 3.68, z, TILE, .12, TILE);
     if ((cell.x + cell.z) % 3 === 0) {
       cube(m.steel, x, 3.58, z, 1.35, .09, .67); cube(m.light, x, 3.52, z, 1.23, .025, .56);
       cube(m.steel, x, 3.5, z, 1.24, .03, .02);
@@ -70,7 +72,7 @@ export function buildHospital(layout, m, site=null, interior=null, {story=!!inte
     const horizontal = axis === 'x', sx = horizontal ? length : .18, sz = horizontal ? .18 : length;
     const wallCube = (...args)=>joinedWalls.box(...args);
     if(glass){
-      wallCube(m.hallFrost,x,.7,z,sx,1.28,sz);wallCube(m.hallGlass,x,2.46,z,sx,2.24,sz);
+      wallCube(interior?.country==='russia'?m.hallGlass:m.hallFrost,x,.7,z,sx,1.28,sz);wallCube(m.hallGlass,x,2.46,z,sx,2.24,sz);
       for(const side of[-1,1])wallCube(m.steel,x+(horizontal?side*(length/2-.025):0),1.82,z+(horizontal?0:side*(length/2-.025)),horizontal?.05:.2,3.64,horizontal?.2:.05);
       wallCube(m.steel,x,3.61,z,sx,.06,sz);
     }else if (window) {

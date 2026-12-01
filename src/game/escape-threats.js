@@ -79,7 +79,7 @@ export class EscapeThreats {
       this.makeSpots();
       const selected=pool.filter(n=>n.complicity).slice(0,this.requiredCount||({relaxed:1,standard:2,hard:3}[e.mission.difficulty]||2));
       this.reservedRequired=new Set(selected.map(n=>n.id));
-      for(const [i,n]of selected.entries()){const entry={n,kind:threatKind(i+1),phase:'runner',nextRoute:0};n.escapeThreat=entry;this.entries.push(entry);this.makeWeapon(entry);this.chooseSpot(entry);if(this.requiredCount)e.mission.requiredHiddenIds.add(n.id);}
+      for(const [i,n]of selected.entries()){const entry={n,kind:threatKind(i+1),phase:'runner',nextRoute:0};n.escapeThreat=entry;this.entries.push(entry);entry.phase='dormant';n.hiddenDormant=true;n.visual.root.visible=false;n.accompliceHeld=true;this.makeWeapon(entry);if(this.requiredCount)e.mission.requiredHiddenIds.add(n.id);}
 
     }
   }
@@ -202,6 +202,8 @@ export class EscapeThreats {
   start(actors) {
     if (this.started||this.e.mission.type==='standard'&&this.e.npcs.some(n=>n.role==='security'&&!n.dead&&!n.evacuated)) return;
     this.started = true;
+    for(const a of this.entries){if(a.phase==='dormant'){a.n.hiddenDormant=false;a.n.accompliceHeld=false;if(!this.chooseSpot(a))this.run(a.n);}}
+    if(this.enabled&&this.entries.length&&this.e.mission.save.settings.helpfulGuidance)this.e.notify('Search for hidden accomplices.','guidance');
     const e = this.e;
     for (const [i, n] of actors.entries()) {
       if(n.escapeThreat)continue;
@@ -304,7 +306,7 @@ export class EscapeThreats {
     g.visible = false;
   }
   interactions() {
-    if (!this.enabled) return [];
+    if (!this.enabled||!this.started) return [];
     return this.entries
       .filter(
         (a) => a.phase === "hidden" && !a.n.dead && a.n.floor === this.e.floor,
@@ -320,7 +322,7 @@ export class EscapeThreats {
   interact(item) {
     const entry = this.entries.find((a) => a.n.id === item.id);
     if (
-      !entry ||
+      !this.started || !entry ||
       entry.phase !== "hidden" ||
       entry.n.floor !== this.e.floor ||
       distance(this.e.playerPos, entry.spot.approach) > 2.5
@@ -346,6 +348,7 @@ export class EscapeThreats {
   }
   prepare(n) {
     const a = n.escapeThreat;
+    if(a?.phase==='dormant'){n.path=[];n.activity='rest';return true;}
     if (!this.enabled || !a || n.dead)
       return false;
     if (a.attack) {
@@ -423,6 +426,7 @@ export class EscapeThreats {
         child.visible = child.userData.floor === e.floor;
     for (const a of this.entries) {
       const n = a.n;
+      if(a.phase==='dormant')continue;
       if (n.dead || n.evacuated) {
         if (a.prop) a.prop.visible = false;
         if (a.cloud) a.cloud.visible = false;
@@ -524,6 +528,7 @@ export class EscapeThreats {
     const e = this.e;
     for (const a of this.entries) {
       const n = a.n;
+      if(a.phase==='dormant')continue;
       if (n.dead || n.evacuated || n.floor !== e.floor) continue;
       if (a.phase === "hidden") {
         n.visual.poseActivity?.("rest", e.time);
@@ -560,22 +565,7 @@ export class EscapeThreats {
         z: n.pos.z,
         label: "Security",
       }));
-    return e.npcs
-      .filter(
-        (n) => n.complicity && n.id !== "target" && !n.dead && !n.evacuated,
-      )
-      .map((n) => {
-        const a = n.escapeThreat,
-          room = a?.phase === "hidden" ? a.spot.room : null;
-        return {
-          id: n.id,
-          kind: room ? "hidden" : "accomplice",
-          floor: n.floor,
-          x: room ? room.center.x : n.pos.x,
-          z: room ? room.center.z : n.pos.z,
-          label: room ? `Search ${room.name}` : "Accomplice",
-        };
-      });
+    return e.npcs.filter(n=>n.complicity&&n.id!=='target'&&!n.dead&&!n.evacuated&&!n.wasHidden&&!this.reservedRequired?.has(n.id)).map(n=>({id:n.id,kind:'accomplice',floor:n.floor,x:n.pos.x,z:n.pos.z,label:'Accomplice'}));
   }
   dispose() {
     if (this.disposed) return;

@@ -13,14 +13,14 @@ export function assignmentJournal(mission){
   'In the basement, record four seconds from each of the three marked angles. Use the equipment cart to pass the requested instruments. Two incorrect or missed requests expose the disguise.',
   'Secure all three recordings before confronting the operating doctors, then escape through the ground-floor glass entrance.'
  ];
- const keys=[`Find the basement pass in ${evidenceLabel(mission.country)}. Follow the hospital notices and search monitored offices while the doctor is away.`,
+ const keys=[`${mission.type==='rescue'?'Observe the fast-patrolling security guard carrying the basement key. Use Distract / Talk, then crouch behind the guard and choose Snatch Basement Key unseen.':'Find the basement pass in '+evidenceLabel(mission.country)+'. Follow the hospital notices and search monitored offices while the doctor is away.'}`,
   mission.type==='rescue'?'Observe the maintenance clinician’s errands. Crouch behind them and use TALK / USE only when nobody can witness the theft; the bathroom offers a secluded opportunity. There is no spare theatre key in a cupboard.':'Find the spare theatre key in Maintenance, or crouch behind the passing charge nurse and use TALK / USE unseen.'];
  return mission.photoOnly?[...keys,
   `Photograph the ledger in ${evidenceLabel(mission.country)}, the consent file in Research (2), and the operating theatre (B).`,
   'Approach each subject, centre it in the camera and take a photo. Avoid security and harm nobody.',
   'Bring all three photographs back through the main entrance.'
  ]:[...keys,
-  `Enter the connected basement and stop the ${rescueDoctorCount(mission)} designated doctors. Search adjoining rooms and cover; some doctors hide, relocate or attack using guns, gas or injections. A doctor reaching the elevator escapes immediately. Protect the patient and any surrendered doctor.`,
+  `Enter the connected basement and stop the ${rescueDoctorCount(mission)} designated doctors. Search adjoining rooms and cover; some doctors hide, relocate or attack using guns, gas or injections. A doctor must physically enter the elevator to escape. Protect the patient and any surrendered doctor.`,
   'Release the patient beside the bed, then stay close while escorting them to the lift and the main entrance.',
   'Bring any handcuffed doctor with you. Other hospital staff and patients remain protected.'
  ];

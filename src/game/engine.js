@@ -1,3 +1,5 @@
+import {syncStairFloors} from './stairs.js';
+import {patientPages} from './hospital-announcements.js';
 import {SteadyLighting} from './steady-lighting.js';
 import {motionLighting} from './story-missions.js';
 import {culturalAttire} from './cultural-attire.js';
@@ -91,8 +93,6 @@ export class GameEngine {
     this.rim = new THREE.PointLight('#98bed7', 3, 9, 1.8); this.scene.add(this.rim);
     this.flash = new THREE.SpotLight('#d9eeff', 50, 24, Math.PI / 7, .55, 1.5); this.flash.castShadow = true; this.flash.shadow.mapSize.set(1024, 1024); this.flash.shadow.bias = -.0004; this.flash.shadow.normalBias = .045; this.scene.add(this.flash); this.scene.add(this.flash.target); this.flash.visible=true;this.flash.intensity=0;this.flash.shadow.autoUpdate=false;this.flash.shadow.needsUpdate=true;
     this.beam = new THREE.Mesh(new THREE.ConeGeometry(1.6, 10, 24, 1, true), new THREE.MeshBasicMaterial({color:'#bfdcff',transparent:true,opacity:.025,depthWrite:false,side:THREE.DoubleSide})); this.scene.add(this.beam); this.beam.visible=false;
-    const emergencyMat = material('#a94242', { emissive: '#d73232', emissiveIntensity: 2 });
-    this.beacon = mesh('sphere', emergencyMat, [.12, .12, .12], [0, 3.3, 0], this.scene); this.beacon.visible = false;
     this.audio = new HospitalAudio(settings);
     this.player = makeHuman({ gender: 'male', accent: '#263a4b' }, 'civilian'); this.scene.add(this.player.root); this.player.root.visible = false;
     this.weaponKind='pistol';this.weaponDrawn=false;this.weapon=weaponModel('pistol');this.player.root.add(this.weapon);this.weapon.visible=false;
@@ -252,8 +252,8 @@ export class GameEngine {
   prepareCountry(country){for(const _ of this.countryBatches(country)){} }
 
   setFloor(floor) {
-    this.floor = floor;trimMirrorMemory(this.hospitals,floor,this.playerPos); this.antidotes?.update(); this.hospitals.forEach((h, i) => h.group.visible = i === floor);
-    this.npcs.forEach(n => n.visual.root.visible = n.floor === floor && !n.evacuated);
+    this.floor = floor;trimMirrorMemory(this.hospitals,floor,this.playerPos); this.antidotes?.update(); this.hospitals.forEach((h, i) => {h.group.position.y=0;h.group.visible = i === floor;});
+    this.npcs.forEach(n => n.visual.root.visible = !n.hiddenDormant&&n.floor === floor && !n.evacuated);
     this.flash.shadow.needsUpdate = true;
   }
   setPhoneOpen(value){
@@ -262,9 +262,9 @@ export class GameEngine {
   }
   setPhoneCollapsed(value){this.phoneCollapsed=!!value&&this.phoneOpen;this.keys.clear();this.resetTouch();this.aiming=false;if(this.phoneCollapsed)this.camera?.clearViewOffset?.();}
   toggleSmokeBreak(){if(!this.phoneOpen||!isOutsideHospital(this.floor,this.playerPos))return false;this.smoking=!this.smoking;return true;}
-  pause(value) { if(this.disposed)return;this.pauseRevision++;this.paused = value;this.lastFrameAt=-Infinity;this.clock.getDelta(); this.keys.clear(); this.resetTouch(); this.aiming = false; this.audio.pause(value); if(value){this.objectives?.china?.recorder.end(false);if(this.mission?.china)this.mission.china.progress=0;document.exitPointerLock?.();} }
+  pause(value,{preserveRun=false}={}) { if(this.disposed)return;this.pauseRevision++;this.paused = value;this.lastFrameAt=-Infinity;this.clock.getDelta(); if(value&&preserveRun)this.liftRunState=!!this.touchInput.sprint;const run=preserveRun?(this.liftRunState??this.touchInput.sprint):false;this.keys.clear(); this.resetTouch();this.touchInput.sprint=!!run; this.aiming = false; this.audio.pause(value);if(!value)this.liftRunState=null; if(value){this.objectives?.china?.recorder.end(false);if(this.mission?.china)this.mission.china.progress=0;document.exitPointerLock?.();} }
   stop() { this.startGeneration++;this.startTask?.cancel();this.retireMission(); }
-  retireMission() { this.setPhoneOpen(false);updateNightSky(this.hospitals?.[0]?.group,false,this.time);updateEveningWeather(this.hospitals?.[0]?.group,false,this.time);this.scene.background?.set?.('#182c3b');if(this.scene.fog&&this.scene.background?.isColor)this.scene.fog.color.copy(this.scene.background);this.pause(true);this.clearEffects(); this.weaponDrawn=false; this.player.root.visible = false; this.clearNPCs();this.mission=null;this.systems=null; this.flashlight = false; this.blackout = 0; this.setFloor(0);this.renderer.renderLists.dispose(); }
+  retireMission() { this.liftRunState=null;this.setPhoneOpen(false);updateNightSky(this.hospitals?.[0]?.group,false,this.time);updateEveningWeather(this.hospitals?.[0]?.group,false,this.time);this.scene.background?.set?.('#182c3b');if(this.scene.fog&&this.scene.background?.isColor)this.scene.fog.color.copy(this.scene.background);this.pause(true);this.clearEffects(); this.weaponDrawn=false; this.player.root.visible = false; this.clearNPCs();this.mission=null;this.systems=null; this.flashlight = false; this.blackout = 0; this.setFloor(0);this.renderer.renderLists.dispose(); }
   clearNPCs() { this.crowdIndex=null;this.cover?.dispose();this.cover=null;this.combat?.dispose();this.combat=null;this.playerInjury=null; this.escapeThreats?.dispose();this.escapeThreats=null;this.targetThreat=null;this.securityResponse?.dispose();this.securityResponse=null; this.arrivals?.dispose();this.arrivals=null; for(const level of this.levels||[])for(const door of level.doors){delete door.traffic;delete door.manualClosed;}this.cameraObstacleCache=null;this.patientDetails?.dispose();this.patientDetails=null;this.extras?.dispose();this.extras=null;this.covert?.dispose();this.covert=null;this.antidotes?.dispose();this.antidotes=null;this.objectives?.dispose();this.objectives=null;this.visitors?.dispose();this.visitors=null;this.incidents?.dispose();this.incidents=null;this.life?.dispose(); this.life=null; for (const n of this.npcs) {n.visual.root.removeFromParent();if(n.visual.dispose)n.visual.dispose();else disposeObjectResources(n.visual.root);} this.npcs = []; }
   clearEffects(){for(const effect of this.effects){effect.mesh.removeFromParent();disposeObjectResources(effect.mesh);}this.effects.length=0;}
   handleVisibility(){
@@ -281,7 +281,7 @@ export class GameEngine {
       const candidates = [...this.navLayouts[floor].cells.values()].filter(c => !room || c.room === room.id);
       const nearest = candidates.map(c => world(c.x,c.z)).sort((a,b) => distance(a,pos)-distance(b,pos))[0];
       const spawnPos = options.fixed ? pos : nearest || pos; visual.root.position.set(spawnPos.x, 0, spawnPos.z); this.scene.add(visual.root);
-      const npc = { id, name: person.name || (role === 'patient' ? 'Visitor / patient' : 'Hospital security'), role, person, floor, pos: visual.root.position, visual, room, path: [], cursor: 0, wait: this.mission.random() * 6, dead: false, speed: role === 'security' ? (this.mission.challenge?.patrolSpeed||1.35) : .8 + this.mission.random() * .4, nextCough: this.mission.random() * 20, home: { x: pos.x, z: pos.z }, routine: 0 };
+      const npc = { id, name: person.name || (role === 'patient' ? 'Visitor / patient' : 'Hospital security'), role, person, floor, pos: visual.root.position, visual, room, path: [], cursor: 0, wait: this.mission.random() * 6, dead: false, speed: role === 'security' ? (this.mission.challenge?.patrolSpeed||1.35) : ['doctor','nurse'].includes(role)?1.3+this.mission.random()*.25:.8+this.mission.random()*.4, nextCough: this.mission.random() * 20, home: { x: pos.x, z: pos.z }, routine: 0 };
       visual.root.visible = floor === this.floor; npc.complicity=complicityFor(npc);this.npcs.push(npc); return npc;
   }
   spawnNPCs(){for(const _ of this.spawnNPCBatches()){} }
@@ -346,7 +346,7 @@ export class GameEngine {
       if(candidate<score&&this.interactionVisible(i)){best=i;score=candidate;}
     }
     for (const n of this.npcs) {
-      if (n.floor !== this.floor || n.dead || n.evacuated) continue;
+      if (n.hiddenDormant||n.floor !== this.floor || n.dead || n.evacuated) continue;
       if (best && (best.type==='door'||best.type.startsWith('china-')||best.type.startsWith('extra-')||['directory','schedule','log','elevator','antidote','covert-document','covert-capsule','covert-cup'].includes(best.type))) continue;
       const candidate=interactionScore(this.playerPos,this.yaw,n.pos,2.3);
       if(candidate<score&&this.lineOfSight(this.playerPos,n.pos)){best={type:'npc',npc:n,x:n.pos.x,z:n.pos.z,label:'Inspect staff badge'};score=candidate;}
@@ -369,7 +369,7 @@ export class GameEngine {
     if(i.type.startsWith('china-')){this.objectives?.china?.interact(i);return;}
     if(i.type.startsWith('extra-')){this.extras?.interact(i);return;}
     if(i.type.startsWith('covert-')){this.covert?.interact(i);return;}
-    if(['directory','schedule'].includes(i.type)&&this.mission.china){const c=this.mission.china;c.officeDiscovered=true;const room=this.objectives.china.office;this.hooks.clue?.({title:`${this.mission.china.doctorName} · office assignment`,source:'Hospital staff notice',text:`${room.name}, room ${room.number}, ${FLOORS[room.floor].toLowerCase()}. ${this.mission.china.doctorName}’s scheduled absence is listed on the rota.`});this.notify('Office location recorded in the journal.','clue');this.emitHUD();return;}
+    if(['directory','schedule'].includes(i.type)&&this.mission.china){const c=this.mission.china;c.officeDiscovered=true;this.mission.clue(i.type);const room=this.objectives.china.office;this.hooks.clue?.({title:`${this.mission.china.doctorName} · office assignment`,source:'Hospital staff notice',text:`${room.name}, room ${room.number}, ${FLOORS[room.floor].toLowerCase()}. ${this.mission.china.doctorName}’s scheduled absence is listed on the rota.`});this.notify('Office location recorded in the journal.','clue');this.emitHUD();return;}
     if(['directory','schedule'].includes(i.type)&&this.mission.type==='rescue'&&!this.mission.recordsNotice){this.mission.recordsNotice=true;this.hooks.clue?.({title:'Restricted access trail',source:'Hospital notice',text:`Access passes are issued from ${evidenceLabel(this.mission.country)}. Steal the theatre key from the roaming maintenance clinician during an unwitnessed moment. Follow their files, cafeteria and bathroom errands.`});this.emitHUD();return;}
     if(i.type==='triage'){this.notify('Triage · emergency assessment near the entrance. Records is the separate administration office shown on the map.');return;}
     if(i.type==='antidote'){this.antidotes?.use(i);return;}
@@ -394,6 +394,7 @@ export class GameEngine {
     if(i.type==='release-patient'){this.objectives.release();this.emitHUD();return;}
     if (i.type === 'npc') {
       const n = i.npc;
+      if(n.basementKeyCarrier&&!this.mission.keys.includes('basement')){this.hooks.keyGuard?.(n);return;}
       if(n.keyCarrier&&!this.mission.keys.includes('theatre')){this.objectives?.steal(n);this.emitHUD();return;}
       if(n.recruit){this.incidents?.interact(n);return;}
       if (n.role === 'patient') this.notify('Patient / visitor · protected. Harming a patient ends the mission.', 'warning');
@@ -412,7 +413,7 @@ export class GameEngine {
     if(!this.mission||!Number.isInteger(dest)||dest<0||dest>=this.levels.length||dest===this.floor)return false;
     if(dest===3&&this.mission.china&&!this.mission.china.ready){this.notify('Complete your stolen identity, camera and disguise before entering the basement.','warning');return false;}
     if(dest===3&&!this.mission.china&&(this.mission?.type==='standard'||!this.mission?.keys.includes('basement'))){this.notify(`Basement lift locked · collect the access pass in ${evidenceLabel(this.mission.country)}`);return false;}
-    this.keys.clear();this.resetTouch();this.queuedTouchRay=null;this.captureTime=0;if(this.securityResponse)this.securityResponse.restraining=null;this.cameraObstacleCache=null;const lift=this.hospitals[dest].lift;if(lift){lift.open=true;lift.closeTimer=3.5;setLiftOpening(lift,1);lift.choosing=false;lift.selectionUsed=true;}this.playerPos.set(this.levels[dest].elevator.x,0,lift?lift.faceZ-1.1:this.levels[dest].elevator.z+3);this.player.root.position.copy(this.playerPos);this.yaw=0;this.setFloor(dest);this.audio.sound('door');this.updateCamera(.2,true);this.notify(`${FLOORS[dest]} · ${FLOOR_THEMES[dest]}`);this.emitHUD();return true;
+    const run=this.liftRunState??this.touchInput.sprint;this.keys.clear();this.resetTouch();this.touchInput.sprint=run;this.queuedTouchRay=null;this.captureTime=0;if(this.securityResponse)this.securityResponse.restraining=null;this.cameraObstacleCache=null;const lift=this.hospitals[dest].lift;if(lift){lift.open=true;lift.closeTimer=3.5;setLiftOpening(lift,1);lift.choosing=false;lift.selectionUsed=true;}this.playerPos.set(this.levels[dest].elevator.x,0,lift?lift.faceZ-1.1:this.levels[dest].elevator.z+3);this.player.root.position.copy(this.playerPos);this.yaw=0;this.setFloor(dest);this.audio.sound('door');this.updateCamera(.2,true);this.notify(`${FLOORS[dest]} · ${FLOOR_THEMES[dest]}`);this.emitHUD();return true;
   }
   aimingAtTarget(ray=this.aimRay()){
     const n=this.npcs.find(n=>n.id==='target'&&!n.dead&&n.floor===this.floor);if(!n)return false;
@@ -420,11 +421,21 @@ export class GameEngine {
     return !this.hospitals[this.floor].colliders.some(c=>{if(this.weaponKind==='sniper'&&c.bulletGlass)return false;const t=c.object?.pivot?segmentDoor3D(ray.origin,hit.point,c.object):segmentHit3D(ray.origin,hit.point,obstacleBounds(c));return t!==null&&t<.99;});
   }
   yieldOfficeExit(n,room){
-    if(!n||n.dead||n.floor!==this.floor)return;const door=this.levels[n.floor].doors.find(d=>d.room===room?.id&&distance(n.pos,d)<2&&distance(this.playerPos,d)<3.5);if(!door)return;
-    const side=Math.sign(room.center.z-door.z)||1,goals=[-1,1].map(s=>({x:door.x+s*1.5,z:door.z+side*1.3})).filter(p=>this.canStand(p.x,p.z,.3,n.floor));
-    const goal=goals.sort((a,b)=>distance(n.pos,a)-distance(n.pos,b))[0];if(goal){n.officeYield={goal,until:this.mission.elapsed+3};n.activity=null;n.reaction=0;n.wait=0;this.routeNPC(n,goal);}
+    if(!n||n.dead||n.floor!==this.floor||!room)return;
+    n.officeExitRoom=room;n.officeExitUntil=this.mission.elapsed+12;
+    const door=this.levels[n.floor].doors.find(d=>d.room===room.id&&distance(n.pos,d)<2.1&&distance(this.playerPos,d)<3.5);if(!door||n.officeYield)return;
+    const across=Math.abs(door.x-room.center.x)>Math.abs(door.z-room.center.z),inside=Math.sign(across?room.center.x-door.x:room.center.z-door.z)||1;
+    const goals=[-1,1].map(t=>across?{x:door.x+inside*1.4,z:door.z+t*1.7}:{x:door.x+t*1.7,z:door.z+inside*1.4}).filter(p=>this.canStand(p.x,p.z,.32,n.floor)&&distance(p,this.playerPos)>.8);
+    const goal=goals.sort((a,b)=>distance(n.pos,a)-distance(n.pos,b))[0];if(goal){n.officeYield={goal,until:this.mission.elapsed+12,door};n.activity=null;n.reaction=0;n.wait=0;this.routeNPC(n,goal);}
   }
-  prepareOfficeYield(n){if(!n.officeYield)return false;if(this.mission.elapsed>n.officeYield.until||distance(n.pos,n.officeYield.goal)<.3){n.officeYield=null;return false;}n.activity=null;n.reaction=0;n.wait=0;return true;}
+  prepareOfficeYield(n){
+    if(!n.officeYield&&n.officeExitUntil>this.mission.elapsed)this.yieldOfficeExit(n,n.officeExitRoom);
+    const y=n.officeYield;if(!y)return false;
+    if(this.mission.elapsed>y.until||n.floor!==this.floor||distance(this.playerPos,y.door)>4){n.officeYield=null;return false;}
+    n.reaction=0;n.wait=0;
+    if(distance(n.pos,y.goal)<.3){n.path=[];n.activity='rest';}else{n.activity=null;if(n.cursor>=n.path.length)this.routeNPC(n,y.goal);}
+    return true;
+  }
   drawWeapon({aiming=false,ray=null}={}){
     const m=this.mission;if(!m||m.result||this.paused||!m.weaponRequired)return false;if(m.type==='rescue'&&this.floor!==3){this.notify('Keep the rescue weapon holstered until you enter the basement.','guidance');return false;}
     if(m.type==='standard'&&!m.targetDown&&!m.policeAlert){
@@ -463,7 +474,7 @@ export class GameEngine {
     const far=ray.origin.clone().addScaledVector(ray.direction,info.range);
     for(const c of this.hospitals[this.floor].colliders){if(this.weaponKind==='sniper'&&c.bulletGlass)continue;const hit=c.object?.pivot?segmentDoor3D(ray.origin,far,c.object):segmentHit3D(ray.origin,far,obstacleBounds(c));if(hit!==null)closest=Math.min(closest,hit*info.range);}
     for (const n of this.npcs) {
-      if (n.floor !== this.floor || n.dead || n.evacuated) continue;
+      if (n.hiddenDormant||n.floor !== this.floor || n.dead || n.evacuated) continue;
       let hit=bodyHit(n.visual,ray,closest,1+(info.assist-1)*.25);
       // Small protected patients retain their activity-specific safety envelope.
       if(n.role==='patient'&&n.hitOffset){const point=ray.intersectSphere(new THREE.Sphere(n.pos.clone().add(n.hitOffset),n.hitRadius||.46),new THREE.Vector3());if(point)hit={part:'chest',point,distance:point.distanceTo(ray.origin)};}
@@ -486,7 +497,7 @@ export class GameEngine {
       if(best.role!=='patient'){best.dead=true;beginBodyFall(best,this);best.reporting=null;this.hooks.hit?.();}
       if (before !== 'escape' && this.mission.state === 'escape'&&!this.mission.china) {
         if(this.mission.type!=='standard')this.say('Code blue. Security incident reported. All staff follow emergency protocol. Police units are responding.', 'EMERGENCY PROTOCOL');
-        this.systems?.startEvacuation();this.notify(this.mission.type==='rescue'?'Alarm raised · stop both operating doctors, release the patient and escape':(this.mission.playMode==='story'&&this.mission.story?.hidden>0?'Alarm active · find the required hidden offenders and escape. Other marked staff are optional.':'Escape before police arrive. Defeating security unlocks optional accomplice tracking.'),'danger'); this.hooks.emergency?.();
+        this.systems?.startEvacuation();this.notify(this.mission.type==='rescue'?'Alarm raised · stop both operating doctors, release the patient and escape':(this.mission.playMode==='story'&&this.mission.story?.hidden>0?'Alarm active · security is responding.':'Escape before police arrive.'),'danger'); this.hooks.emergency?.();
       } else if(!this.mission.result&&best.id!=='target')this.notify(this.mission.china?(this.mission.targetDown?'Operating team stopped · escape with the recordings':`Operating doctors stopped · ${this.mission.operationDoctors.length}/2`):this.mission.type==='rescue'?(this.mission.targetDown?'Operation stopped · release and escort the patient':`Operating doctors stopped · ${this.mission.operationDoctors.length}/${this.objectives?.rescue?.entries.length||2}`):['security','police'].includes(best.role)?'Armed response stopped':`Accomplice bonus +${STAFF_BONUS} coins · escape to bank it`,'clue');
       if (this.mission.result) this.finish();
     } else { if(this.floor===3)this.objectives?.china?.panicDoctors();this.mission.suspicion = Math.min(100, this.mission.suspicion + (this.mission.save.upgrades.suppressor ? 8 : 20)); }
@@ -537,7 +548,7 @@ export class GameEngine {
   canMoveTo(x,z,structureClearance=STRUCTURE_CLEARANCE){
     if(!this.canStand(x,z,.3,this.floor,this.playerPos,null,structureClearance))return false;
     for(const n of this.npcs){
-      if(n.floor!==this.floor||n.dead||n.evacuated||n.lying||n.baby)continue;
+      if(n.hiddenDormant||n.floor!==this.floor||n.dead||n.evacuated||n.lying||n.baby)continue;
       const next=Math.hypot(x-n.pos.x,z-n.pos.z),current=distance(this.playerPos,n.pos);
       if(next<.56&&next<current-.001)return false;
     }
@@ -548,7 +559,7 @@ export class GameEngine {
     if(!this.canStand(x,z,.22,n.floor,n.pos,n))return false;
     const avoids=(p,r)=>Math.hypot(x-p.x,z-p.z)>=r||Math.hypot(x-p.x,z-p.z)>=distance(n.pos,p)-.001;
     if(n.floor===this.floor&&!avoids(this.playerPos,.56))return false;
-    return (this.crowdIndex?.nearby(n.pos,n.floor)||this.npcs).every(other=>other===n||other.floor!==n.floor||other.dead||other.evacuated||other.lying||other.baby||avoids(other.pos,.48));
+    return (this.crowdIndex?.nearby(n.pos,n.floor)||this.npcs).every(other=>other===n||other.hiddenDormant||other.floor!==n.floor||other.dead||other.evacuated||other.lying||other.baby||avoids(other.pos,.48));
   }
   move(dx, dz, structureClearance=STRUCTURE_CLEARANCE) {
     const steps = Math.ceil(Math.max(Math.abs(dx), Math.abs(dz)) / .12) || 1;
@@ -558,6 +569,7 @@ export class GameEngine {
     }
   }
   updatePlayer(dt) {
+    syncStairFloors(this);
     if(advanceStairs(this,dt))return {moving:true,running:false};
     if(this.systems?.magnet)return {moving:false,running:false};
     if(this.mission.elapsed<(this.itchUntil||0)||this.securityResponse?.restraining){this.playerSpeed=0;this.player.animate(this.time,0,dt);this.player.poseActivity?.(this.securityResponse?.restraining?'restrained':'scratch',this.time,{blend:itchStrength((this.itchUntil||0)-this.mission.elapsed)});return {moving:false,running:false};}
@@ -597,6 +609,10 @@ export class GameEngine {
       cache.obstacles.push({minX:-100,maxX:100,minZ:-100,maxZ:100,minY:3.62,maxY:3.8},{minX:-100,maxX:100,minZ:-100,maxZ:100,minY:-.2,maxY:0});this.cameraObstacleCache=cache;
     }
     for(const {collider,index} of cache.dynamic){if(collider.object?.pivot)Object.assign(cache.obstacles[index],obstacleBounds(collider));else cache.obstacles[index]=obstacleBounds(collider);}
+    if(this.levels?.[this.floor]?.expanded&&(this.stairTravel||this.playerPos.x<-23&&this.playerPos.z<-10)){
+      if(!cache.connectedStairs){cache.connectedStairs=[];const ids=this.levels[this.floor].publicFloors||[0,1,2],base=ids.indexOf(this.floor);for(const id of ids){const offset=(ids.indexOf(id)-base)*3.6,structures=id===this.floor?[]:this.hospitals[id].colliders.filter(c=>!c.object&&['wall','window','window-frame'].includes(c.type));for(const c of [...structures,...(this.levels[id].stairCameraBounds||[])]){const b=obstacleBounds(c);cache.connectedStairs.push({...b,minY:(b.minY??0)+offset,maxY:(b.maxY??3.6)+offset});}}}
+      return cache.obstacles.concat(cache.connectedStairs);
+    }
     return cache.obstacles;
   }
   updateCamera(dt, snap = false) {
@@ -671,6 +687,7 @@ export class GameEngine {
     const mission = this.mission;this.crowdIndex=new CrowdIndex(this.npcs);
     if(this.camera){this.viewFrustum ||= new THREE.Frustum();this.viewMatrix ||= new THREE.Matrix4();this.npcSphere ||= new THREE.Sphere(new THREE.Vector3(),1.8);this.camera.updateMatrixWorld();this.viewMatrix.multiplyMatrices(this.camera.projectionMatrix,this.camera.matrixWorldInverse);this.viewFrustum.setFromProjectionMatrix(this.viewMatrix);}
     for (const n of this.npcs) {
+      if(n.hiddenDormant){n.visual.root.visible=false;n.movementSpeed=0;n.path=[];continue;}
       if(n.evacuated){n.visual.root.visible=false;n.movementSpeed=0;n.path=[];continue;}
       if(n.dead){updateBodyFall(n,dt,this);n.visual.root.visible=n.floor===this.floor&&distance(n.pos,this.playerPos)<45;continue;}
       const layout = this.navLayouts[n.floor]; const local = n.floor === this.floor; const d = local ? distance(this.playerPos, n.pos) : 100;
@@ -766,7 +783,7 @@ export class GameEngine {
     this.blackout = Math.max(0, this.blackout - dt); this.impairment = Math.max(0, this.impairment - dt); this.coughCooldown -= dt;
     if (this.mission.elapsed > this.nextBlackout) { this.triggerBlackout(); this.nextBlackout = this.mission.elapsed + (this.mission.state==='escape'?35:210) + this.mission.random() * (this.mission.state==='escape'?25:120); }
     if (this.mission.elapsed > this.nextPA && this.mission.state !== 'escape') {
-      const pages=[...PATIENT_PAGE_LINES,'Attention medical staff. Please return to your assigned departments. Your next consultation is waiting.'];this.say(pages[(this.paPageIndex||0)%pages.length]);this.paPageIndex=(this.paPageIndex||0)+1;
+      const pages=[...patientPages(this.mission.country.id,this.mission.playMode),'Attention medical staff. Please return to your assigned departments. Your next consultation is waiting.'];this.say(pages[(this.paPageIndex||0)%pages.length]);this.paPageIndex=(this.paPageIndex||0)+1;
       this.nextPA = this.mission.elapsed + 95 + this.mission.random()*55;
     }
     if (this.mission.state === 'escape' && (!this.mission.china||this.mission.policeAlert) && this.mission.timer < 45 && !this.policeSpawned) this.spawnPolice();
@@ -777,7 +794,7 @@ export class GameEngine {
   updateLights() {
     const dark = this.blackout > 0, emergency = this.mission?.state === 'escape'&&(!this.mission.china||this.mission.policeAlert);
     const steady=!motionLighting(this.mission);this.steadyLighting?.update(steady&&!dark,this.floor);const flicker=steady?1:this.life?.flickerLevel() || 1,privateOffice=this.objectives?.china;
-    this.ambient.intensity = dark ? .14 : .95; this.ambient.color.set(dark ? '#50647e' : '#d3e3f0'); this.rim.intensity = dark ? .3 : 2.5;
+    const brighter=['america','england'].includes(this.mission?.country?.id);this.ambient.intensity = dark ? .14 : brighter?1.35:.95; this.ambient.color.set(dark ? '#50647e' : '#d3e3f0'); this.rim.intensity = dark ? .3 : 2.5;
     this.materials.light.emissiveIntensity = dark ? .015 : 1.6;
     const lightAnchor = this.mission ? this.playerPos : this.camera.position;
     const near=this.nearestFixtures;near.length=0;
@@ -795,9 +812,8 @@ export class GameEngine {
     this.overhead.position.copy(near[0] || lightAnchor); this.overhead.target.position.copy(lightAnchor); this.overhead.target.position.y = 0; this.overhead.intensity = dark||privateOffice?.case.lightsOff&&this.floor===0&&privateOffice.roomOf(lightAnchor)===privateOffice.office.id ? 0 : 18*(this.life?.flicker?.fixture.distanceTo(this.overhead.position)<.5?flicker:1);
     this.syncFlashlight();
     const beamDirection=this.lightDirection.copy(this.flash.target.position).sub(this.flash.position).normalize(); this.beam.position.copy(this.flash.position).addScaledVector(beamDirection,5);this.beam.quaternion.setFromUnitVectors(DOWN,beamDirection);
-    this.beacon.visible = emergency; this.beacon.position.set(this.playerPos.x,this.playerPos.y+3.35,this.playerPos.z+6);
   }
-  completeEscape(quiet=false) {if(this.covert?.advanced&&this.mission.covertDeath&&this.covert.advanced.seal.stage!=='secured'){if(!quiet)this.notify('Secure the target office before leaving.','guidance');return;} if (!this.mission?.result) { if(this.mission.targetDown&&!this.escapeThreats?.started)this.escapeThreats?.start(this.npcs.filter(n=>n.complicity&&!n.dead&&!['security','police'].includes(n.role)));  const result=this.mission.escape(this.objectives?.patientPresent());if(result)this.finish();else if(!quiet)this.notify(this.mission.type==='rescue'?'Bring the released patient to this entrance with you':this.mission.china?'Secure three video angles, stop both operating doctors, then leave':this.mission.type==='evidence'?'Collect all three evidence photographs before leaving':this.mission.playMode==='story'&&[...this.mission.requiredHiddenIds].some(id=>!this.mission.eliminatedIds.has(id))?'Find and stop the required hidden accomplices before leaving':'Your assigned target is still active'); } }
+  completeEscape(quiet=false) {if(this.covert?.advanced&&this.mission.covertDeath&&this.covert.advanced.seal.stage!=='secured'){if(!quiet)this.notify('Secure the target office before leaving.','guidance');return;} if (!this.mission?.result) { if(this.mission.targetDown&&!this.escapeThreats?.started)this.escapeThreats?.start(this.npcs.filter(n=>n.complicity&&!n.dead&&!['security','police'].includes(n.role)));  const result=this.mission.escape(this.objectives?.patientPresent());if(result)this.finish();else if(!quiet)this.notify(this.mission.type==='rescue'?'Bring the released patient to this entrance with you':this.mission.china?'Secure three video angles, stop both operating doctors, then leave':this.mission.type==='evidence'?'Collect all three evidence photographs before leaving':this.mission.playMode==='story'&&[...this.mission.requiredHiddenIds].some(id=>!this.mission.eliminatedIds.has(id))?(this.npcs.some(n=>n.role==='security'&&!n.dead&&!n.evacuated)?'Security is responding · exit not cleared':this.mission.save.settings.helpfulGuidance?'Search for hidden accomplices before leaving':'Required objectives are incomplete'):'Your assigned target is still active'); } }
   collapsePlayer(){if(this.playerCollapse)return;this.playerCollapse={visual:this.player,pos:this.player.root.position,floor:this.floor,path:[],dead:true};beginBodyFall(this.playerCollapse,this);}
   finish() { const result=this.mission?.result;if(!result||this.deliveredResult===result)return;this.pause(true);if(!result.success&&this.failureSoundResult!==result){this.failureSoundResult=result;this.audio?.failureCue?.();}if(this.playerCollapse&&!this.playerCollapse.bodyFall?.settled)return;this.deliveredResult=result;this.hooks.result?.(result); }
   emitHUD() {
@@ -805,7 +821,7 @@ export class GameEngine {
     const i = this.nearestInteractable(), cell = this.levels[this.floor].cells.get(key(tileAt(this.playerPos.x, this.playerPos.z).x, tileAt(this.playerPos.x, this.playerPos.z).z));
     const room = this.levels[this.floor].rooms.find(r => r.id === cell?.room);
     const objective = this.systems?.escapeObjective?.() || (this.mission.policeAlert&&!this.mission.targetDown?'Police alerted · eliminate the assigned target, then escape':null) || this.covert?.objective() || this.objectives?.hud().label || (this.mission.state==='covert-escape'?'Leave quietly through the ground-floor glass exit':this.mission.state === 'escape' ? (this.mission.type==='standard'&&!this.mission.targetDown?'Police alerted · eliminate the assigned target, then escape':'Return to the main entrance') : this.mission.identified ? 'Eliminate the confirmed target' : this.mission.clues.length ? `Investigate ${this.mission.target.room.name}` : 'Find the staff directory');
-    const prompt = !i ? null : { type: i.type, text:i.type==='seat'?i.label:['mission-key','release-patient','photo-subject'].includes(i.type)?i.label:i.type==='npc'&&i.npc.keyCarrier&&!this.mission.keys.includes('theatre')?'Lift theatre key · crouch behind maintenance clinician': i.type === 'door' ? this.objectives?.china?.doorPrompt(i.door)||`${i.door.locked?'Unlock':i.door.open ? 'Close' : 'Open'} · ${i.label}` : i.type === 'npc' ? i.npc.recruit ? this.incidents?.prompt(i.npc) || 'Talk' : i.npc.role === 'patient' ? 'Patient · protected' : 'Inspect badge' : i.label };
+    const prompt = !i ? null : { type: i.type, text:i.type==='seat'?i.label:['mission-key','release-patient','photo-subject'].includes(i.type)?i.label:i.type==='npc'&&i.npc.basementKeyCarrier&&!this.mission.keys.includes('basement')?'Distract / Talk · basement-key security guard':i.type==='npc'&&i.npc.keyCarrier&&!this.mission.keys.includes('theatre')?'Lift theatre key · crouch behind maintenance clinician': i.type === 'door' ? this.objectives?.china?.doorPrompt(i.door)||`${i.door.locked?'Unlock':i.door.open ? 'Close' : 'Open'} · ${i.label}` : i.type === 'npc' ? i.npc.recruit ? this.incidents?.prompt(i.npc) || 'Talk' : i.npc.role === 'patient' ? 'Patient · protected' : 'Inspect badge' : i.label };
     this.hooks.hud?.({ itchSeconds:Math.max(0,Math.ceil((this.itchUntil||0)-this.mission.elapsed)),spitWarning:this.patientDetails?.spitWarningUntil>this.mission.elapsed,outside:isOutsideHospital(this.floor,this.playerPos),smoking:!!this.smoking, state: this.mission.state, objective, location: room?.name || (this.playerPos.z > 26 ? 'Main atrium' : this.playerPos.x < -6 ? 'West passage' : this.playerPos.x > 9 ? 'East passage' : 'Central concourse'), floor: this.floor,floorIds:missionFloorIds(this.mission.round),basementReady:this.canTravelToFloor(3),securityChase:!!this.mission.policeAlert||securityAlert(this.mission), x: this.playerPos.x, z: this.playerPos.z, yaw: this.yaw, timer: this.mission.timer, elapsed: this.mission.elapsed, stamina:this.stamina/(this.maxStamina||100)*100,sprintEnabled:this.touchInput.sprint,hiding:!!this.touchInput.hide,health:this.securityResponse?.health,injury:injuryLabel(this.playerInjury),sprintExhausted:this.sprintExhausted,weaponName:this.mission.photoOnly?'EVIDENCE CAMERA':weaponInfo(this.mission.save,this.weaponKind).name,weaponKind:this.weaponKind,weaponDrawn:this.weaponDrawn,scoped:this.aiming&&this.weaponKind==='sniper',masked:!!this.mission.china?.disguised||!!(hasMask(this.mission.save)&&this.mission.save.loadout.mask),hasMask:hasMask(this.mission.save),reports:this.systems?.reports()||[],threats:this.escapeThreats?.tracking()||[],level:this.mission.round,bonus:this.mission.accompliceBonus?.()??(this.mission.accompliceKills||0)*STAFF_BONUS,evacuated:this.npcs.filter(n=>n.evacuated).length,magnet:!!this.systems?.magnet,suspicion: this.mission.suspicion, flashlight: this.flashlight,flashlightBrightness:this.settings.flashlightBrightness||1, blackout: this.blackout, impairment: this.impairment, impairmentStrength: recoveryStrength(this.impairment,this.impairmentTotal), exposureSource:this.exposureSource, dialogues:this.life?.dialogueHUD()||[],assignment:this.objectives?.hud(),antidotes:this.antidotes?.hud()||[],extras:this.extras?.hud(),country:this.mission.country,appointment:this.life?.appointmentHUD()||null,covert:this.covert?.hud()||null,contact:this.incidents?.hud()||null,cameraZoom:this.cameraZoom, aiming: this.aiming, ammo: this.ammo, reserve: this.reserve, reloading: this.reloading > 0, prompt, proximity: this.proximity(), cover:!!this.cover?.active,peeking:!!this.cover?.peeking,coverKind:this.cover?.active?.kind,crouched: this.crouched, targetConfirmed: this.mission.identified, clues: this.mission.clues.length });
   }
   frame(timestamp){
@@ -854,7 +870,7 @@ export class GameEngine {
     return raycaster.ray.clone();
   }
   requestTouchShot(){if(this.paused)return;this.queuedTouchRay=this.aimRay();this.touchInput.shot=true;this.inputEvents.shot++;}
-  resetTouch(){this.touchInput=createTouchInput();this.queuedTouchRay=null;}
+  resetTouch(){this.touchInput=createTouchInput();if(typeof this.liftRunState==='boolean')this.touchInput.sprint=this.liftRunState;this.queuedTouchRay=null;}
   portrait(person, role = 'doctor',options={}) { return renderPortrait(this.renderer, this.assets, person, role,options); }
   dispose() {
     if(this.disposed)return;this.disposed=true;this.startGeneration++;this.startTask?.cancel();this.assetsController?.abort();

@@ -1,12 +1,13 @@
 import {farHallGlass} from './wall-surfaces.js';
-import {world,TILE,tileAt,key} from './layout.js';
+import {world,TILE,tileAt,key,floorOrdinal} from './layout.js';
 import {addEveningWeather} from './evening-weather.js';
 import {addNightSky} from './night-sky.js';
 import * as T from 'three';
-import {material,mesh,sign} from './assets.js';
+import {Batcher,material,mesh,sign} from './assets.js';
 // Modular country identities alter the built environment without duplicating assets.
 export function addSiteDetails(group,batch,m,layout,site){
  if(!site||layout.floor===3)return;
+ if(site.id==='russia')addRussianCityscape(group,layout);
  const variant=site.index%5,ribs=0,accent=material(site.accent),warm=material(['#c4b8a3','#c6c7c0','#b6c6cb','#c8b8b0','#b5c6bc'][variant]);
  group.userData.architecture={country:site.id,variant,ribs,accent:site.accent};
  // Keep the atrium's country identification band completely clear. Accent
@@ -55,4 +56,14 @@ export function addNightStreet(group,batch,m,site,layout={}){
  // Distant unlit facades remain cheap instanced silhouettes.
  for(let i=0;i<8;i++){const x=-25+i*8,height=5+(i%3)*2;batch.box(asphalt,x,height/2,64,6,height,3);for(let j=0;j<3;j++)batch.box(yellow,x-1.5+j*1.3,2.8,62.45,.30,.50,.035);}
  const label=sign('MAIN ENTRANCE / EXIT','AUTOMATIC DOORS',4.2,.58,{background:'#203b46'});label.name='Automatic entrance and exit header';label.position.set(1.5,3.28,story?frontZ+depth/2+.025:34.35);label.rotation.y=story?0:Math.PI;group.add(label);if(story){const inside=sign('MAIN ENTRANCE / EXIT','AUTOMATIC DOORS',4.2,.58,{background:'#203b46'});inside.name='Entrance header · inside';inside.position.set(1.5,3.28,34.32);inside.rotation.y=Math.PI;group.add(inside);}
+}
+
+export function addRussianCityscape(group,layout){
+ const facade=material('#617887',{roughness:.9}),window=material('#243d4e',{roughness:.4,metalness:.25}),lit=material('#c7c2a2',{emissive:'#c9b277',emissiveIntensity:.38}),poles=material('#333e48',{metalness:.65}),yellow=material('#ffce68',{emissive:'#ffc44e',emissiveIntensity:2.8});
+ const skyline=new T.Group();skyline.name='Russian side-window cityscape';skyline.position.y=-floorOrdinal(layout.floor)*3.6;group.add(skyline);const city=new Batcher(skyline);
+ for(const side of [-1,1]){for(let i=0;i<12;i++){const x=side*(48+(i%3)*14),z=-39+i*8,h=9+(i*7%22),w=6+(i%3)*2;city.box(facade,x,h/2,z,w,h,7);for(let y=2;y<h-1;y+=2.7)for(let col=-1;col<=1;col++)city.box((i+col+Math.round(y))%3?window:lit,x-side*(w/2+.03),y,z+col*1.7,.04,.85,.65);}
+  for(const z of [-19,-3,13,27]){const x=side*38;city.cylinder(poles,x,2.4,z,.07,4.8,.07);city.box(poles,x-side*.5,4.8,z,1.2,.1,.15);city.box(yellow,x-side*.8,4.7,z,.7,.08,.5);}
+ }
+ if(layout.floor!==0)city.box(material('#111e27'),0,-.25,40,220,.15,200);
+ city.finish();return skyline;
 }

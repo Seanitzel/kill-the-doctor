@@ -20,14 +20,14 @@ const palettes=computed(()=>[{id:'accent',title:'Shirt color',colors:categoryCol
 function applyColor(key,color){props.save.appearance[key]=color;update();}
 function saveDefaultColor(key,color){if(saveCategoryDefault(props.save,key,color)){slotMessage.value=`${key==='accent'?'Shirt':key==='pants'?'Trouser':key} colour saved as default.`;update();}}
 const maskItems=[{id:'regularMask',type:'regular',name:'Regular mask',detail:'Blocks 70% of new exposures; occasional contamination remains possible.'},{id:'n95',type:'n95',name:'N95 respirator',detail:'Complete protection against new contamination while worn.'}].map(item=>({...item,cost:UPGRADE_INFO.find(u=>u.id===item.id).cost}));
-function buyMask(id){if(purchase(props.save,id))update();}
+function buyMask(id){if(purchase(props.save,id)){props.engine?.audio.purchaseCoin();update();}}
 function wearMask(type){props.save.loadout.maskType=type;props.save.loadout.mask=type==='regular'?!!props.save.upgrades.regularMask:!!(props.save.upgrades.n95||props.save.upgrades.mask);update();}
 function update(){rememberCharacter(props.save);emit('change');}
 function view(mode){previewMode.value=mode;update();}
 function choose(c){lockedPreview.value=null;if(selectCharacter(props.save,c.id))update();}
 const slotMessage=ref('');
 function slotAction(action,index){const success=action==='save'?saveCustomSlot(props.save,index):action==='load'?loadCustomSlot(props.save,index):clearCustomSlot(props.save,index);if(success){slotMessage.value=`Look ${index+1} ${action==='save'?'saved':action==='load'?'loaded':'cleared'}.`;update();}}
-function buyOutfit(style){if(purchaseOutfit(props.save,style.id)){Object.assign(props.save.appearance,{outfit:style.id,accent:style.color,pants:style.pants,shoes:style.shoes});lockedPreview.value=null;slotMessage.value=`${style.name} unlocked.`;update();}}
+function buyOutfit(style){if(purchaseOutfit(props.save,style.id)){props.engine?.audio.purchaseCoin();Object.assign(props.save.appearance,{outfit:style.id,accent:style.color,pants:style.pants,shoes:style.shoes});lockedPreview.value=null;slotMessage.value=`${style.name} unlocked.`;update();}}
 function wearOutfit(id){const style=collection.value.find(o=>o.id===id);if(style&&ownsOutfit(props.save,id)){Object.assign(props.save.appearance,{outfit:id,accent:style.color,pants:style.pants,shoes:style.shoes});lockedPreview.value=null;update();}}
 function hairstyleChanged(){selectHairstyle(props.save);}
 function accessoryChanged(id){if(['glasses','sunglasses'].includes(id)&&props.save.appearance[id])props.save.appearance[id==='glasses'?'sunglasses':'glasses']=false;}

@@ -1,0 +1,17 @@
+import {PATIENT_PAGE_LINES} from './dialogue-v25.js';
+// Fictional patient identities, scoped to the current Story country.
+export const PAGE_NAMES=Object.freeze({
+ france:['Julien Moreau','Claire Dubois','Nicolas Bernard','Émilie Lefèvre'],
+ nigeria:['Ayo Akinleye','Chiamaka Nwosu','Tunde Adeyemi','Zainab Bello'],
+ china:['Zhang Wei','Li Na','Wang Jun','Chen Mei'],
+ india:['Arjun Sharma','Ananya Patel','Rohan Mehta','Priya Singh'],
+ russia:['Dmitri Sokolov','Anna Petrova','Ivan Kuznetsov','Maria Volkova'],
+ venezuela:['Alejandro Rojas','Valentina Pérez','Diego Mendoza','Isabella Torres'],
+ america:['Jackson Williams','Olivia Johnson','Ethan Davis','Emma Wilson'],
+ romania:['Mihai Popescu','Ioana Dumitrescu','Alexandru Stan','Elena Radu'],
+ uganda:['Mugisha Kato','Sarah Namusoke','David Ssemanda','Grace Nankya'],
+ england:['Michael Bennett','Sarah Collins','David Parker','Emily Carter'],
+});
+const original=PAGE_NAMES.england;
+export function patientPages(country,mode='story'){const names=PAGE_NAMES[country]||PAGE_NAMES.america;return PATIENT_PAGE_LINES.map((line,i)=>line.replace(original[i],names[i]));}
+export function isCountryPage(text){return Object.keys(PAGE_NAMES).some(id=>patientPages(id).includes(text));}

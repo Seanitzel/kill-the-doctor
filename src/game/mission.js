@@ -1,11 +1,11 @@
 import {storyMission,STORY_MISSIONS} from './story-missions.js';
-import {effectiveDifficulty,recordGuidanceProgress} from './progression.js';
+import {effectiveDifficulty,recordGuidanceProgress,applyStoryGuidance} from './progression.js';
 import {normalizeColorPalettes,normalizeSavedColors} from './saved-colors.js';
 import {securityCount} from './security-rules.js';
 import {evidenceRoom,evidenceLabel} from './campaign-locations.js';
 import {ChinaCase,chinaMission} from './china-rules.js';
 import {countryPerson,coffeeLevel} from './population.js';
-import {countryFor,campaignLevel,migrateInternational,recordInternationalResult} from './international.js';
+import {countryFor,campaignLevel,migrateInternational,recordInternationalResult,campaignProgress} from './international.js';
 import {campaignChallenge} from './campaign.js';
 import { rng, makeLayout, ALL_FLOORS as FLOORS, publicFloorIds } from './layout.js';
 import {CHARACTERS,STAFF_BONUS,mayHitStaff,defaultAppearance,migrateCharacterSave,normalizeWardrobe,rememberCharacter} from './loadout.js';
@@ -34,7 +34,7 @@ export const STAFF = [
   { name: 'Dr. Sofia Vale', role: 'Attending', gender: 'female', hair: '#573a2d', skin: '#c58d6c', accent: '#426e79', glasses: true },
   { name: 'Nurse Jonas Beck', role: 'Senior nurse', gender: 'male', hair: '#8b7761', skin: '#dfbba0', accent: '#4a8193', glasses: false },
 ];
-export function defaultSave(){return {coins:0,completed:0,attempts:0,character:'male',unlockedCharacters:CHARACTERS.filter(c=>!c.cost).map(c=>c.id),appearance:defaultAppearance(),customAppearance:defaultAppearance(CHARACTERS[2]),customSlots:[null,null,null],ownedOutfits:[],savedOutfitColors:[],colorPalettes:normalizeColorPalettes({}),colorDefaults:{},characterLooks:Object.fromEntries(CHARACTERS.filter(c=>c.id!=='custom').map(c=>[c.id,defaultAppearance(c)])),freeplayCompleted:0,guidanceMilestones:{story:false,freeplay:false},guidanceNoticePending:false,playMode:'story',storyReplayId:null,freeplayCountryId:null,internationalVersion:3,completedCountryIds:null,pendingTravel:null,campaignCompleted:null,countryId:'france',countryAttempts:Array(10).fill(0),loadout:{weapon:'pistol',mask:false,maskType:'n95'},storySeen:[],lastStory:'',upgrades:Object.fromEntries(UPGRADE_INFO.map(u=>[u.id,0])),settings:{helpfulGuidance:true,volume:.5,speech:true,sensitivity:1,brightness:1,flashlightBrightness:1,quality:'high',difficulty:'standard'}};}
+export function defaultSave(){return {coins:0,completed:0,attempts:0,character:'male',unlockedCharacters:CHARACTERS.filter(c=>!c.cost).map(c=>c.id),appearance:defaultAppearance(),customAppearance:defaultAppearance(CHARACTERS[2]),customSlots:[null,null,null],ownedOutfits:[],savedOutfitColors:[],colorPalettes:normalizeColorPalettes({}),colorDefaults:{},characterLooks:Object.fromEntries(CHARACTERS.filter(c=>c.id!=='custom').map(c=>[c.id,defaultAppearance(c)])),freeplayCompleted:0,guidancePolicy:2,guidanceMilestones:{story:false,freeplay:false},guidanceNoticePending:false,playMode:'story',storyReplayId:null,freeplayCountryId:null,internationalVersion:3,completedCountryIds:null,pendingTravel:null,campaignCompleted:null,countryId:'france',countryAttempts:Array(10).fill(0),loadout:{weapon:'pistol',mask:false,maskType:'n95'},storySeen:[],lastStory:'',upgrades:Object.fromEntries(UPGRADE_INFO.map(u=>[u.id,0])),settings:{helpfulGuidance:true,volume:.5,speech:true,sensitivity:1,brightness:1,flashlightBrightness:1,quality:'high',difficulty:'standard'}};}
 export function readSave(storage) {
   const blank = defaultSave();
   try {
@@ -58,6 +58,7 @@ export function readSave(storage) {
       if (['high', 'balanced', 'low'].includes(data.settings.quality)) blank.settings.quality = data.settings.quality;
       if (['relaxed', 'standard', 'hard'].includes(data.settings.difficulty)) blank.settings.difficulty = data.settings.difficulty;
     }
+    if((data.guidancePolicy||0)<2&&blank.guidanceMilestones.story&&campaignProgress(blank)<4){blank.guidanceMilestones.story=false;blank.settings.helpfulGuidance=true;blank.guidanceNoticePending=false;}
   } catch { /* A damaged or unavailable browser save starts a fresh profile. */ }
   recordGuidanceProgress(blank,{playMode:'story'},false);recordGuidanceProgress(blank,{playMode:'freestyle'},false);if(blank.playMode==='freestyle')blank.settings.difficulty=effectiveDifficulty(blank);
   return blank;
@@ -76,8 +77,8 @@ export function purchase(save,id){
 
 export class Mission {
   constructor(save, seed = Date.now(), attempt = save.attempts) {
-    this.save=save;this.country=countryFor(save);this.playMode=save.playMode||'story';this.story=storyMission(this);seed=this.story?.seed??seed;attempt=this.story?0:attempt;this.random=rng(seed);this.seed=seed;
-    this.round = campaignLevel(save);this.country=countryFor(save);this.playMode=save.playMode||'story';this.countryAttempt=save.countryAttempts?.[this.country.index]||0;this.selectionType=assignmentType(save);this.explicitInfiltration=this.selectionType==='infiltration';this.type=this.explicitInfiltration?'evidence':this.selectionType;this.keys=[];this.photos=[];this.photoImages={};this.videoClips={};this.operationDoctors=[];this.requiredHiddenIds=new Set();this.patientReleased=false;
+    this.save=save;this.country=countryFor(save);applyStoryGuidance(save,this.country);this.playMode=save.playMode||'story';this.story=storyMission(this);seed=this.story?.seed??seed;attempt=this.story?0:attempt;this.random=rng(seed);this.seed=seed;
+    this.round = campaignLevel(save);this.country=countryFor(save);applyStoryGuidance(save,this.country);this.playMode=save.playMode||'story';this.countryAttempt=save.countryAttempts?.[this.country.index]||0;this.selectionType=assignmentType(save);this.explicitInfiltration=this.selectionType==='infiltration';this.type=this.explicitInfiltration?'evidence':this.selectionType;this.keys=[];this.photos=[];this.photoImages={};this.videoClips={};this.operationDoctors=[];this.requiredHiddenIds=new Set();this.patientReleased=false;
     this.difficulty = effectiveDifficulty(save);this.challenge=campaignChallenge(this.round,this.difficulty);
     const doctors=STAFF.filter(s=>s.name.startsWith('Dr.'));const targetIndex=(attempt+Math.floor(this.random()*3))%doctors.length;
     const floors=publicFloorIds(this.round),floor = attempt === 0 ? 0 : floors[Math.floor(this.random()*floors.length)];
@@ -96,7 +97,7 @@ export class Mission {
     if (this.clues.some(c => c.type === type) || this.result) return null;
     const target = this.china?{...this.target,name:this.china.doctorName,floor:this.country.id==='china'?2:0,room:this.country.id==='china'?makeLayout(2,this.country.index).rooms.find(r=>r.name==='Transplant Ward'):makeLayout(0,this.country.index).rooms.find(r=>r.kind==='office')}:this.target;
     const clues = {
-      directory: { title: this.type==='standard'&&this.challenge.scheduleRequired?'Restricted staff allocation':'Department confirmed', text: this.type==='standard'&&this.challenge.scheduleRequired?`${target.name} works on the ${FLOORS[target.floor].toLowerCase()}, ${target.room.wing} wing. Exact allocations are restricted. Find the paper rota in ${evidenceLabel(this.country)} while its custodian is on a bathroom break.`:`${target.name} is assigned to ${target.room.name}, ${target.room.wing} wing, ${FLOORS[target.floor].toLowerCase()}.`, source: `${this.country.hospital} staff directory` },
+      directory: { title: this.type==='standard'&&this.challenge.scheduleRequired?'Restricted staff allocation':'Department confirmed', text: this.type==='standard'&&this.challenge.scheduleRequired?`${target.name} works on the ${FLOORS[target.floor].toLowerCase()}, ${target.room.wing} wing. Exact allocations are restricted. Find the paper rota in ${evidenceLabel(this.country)} while its custodian is on a bathroom break.`:`${target.name} is assigned to ${target.room.name}, room ${target.room.number}, ${target.room.wing} wing, ${FLOORS[target.floor].toLowerCase()}.`, source: `${this.country.hospital} staff directory` },
       schedule: { title: 'Rounds schedule', text: `${target.name} is on consultation rounds in room ${target.room.number}. Look for ${target.glasses ? 'dark-rimmed glasses and ' : ''}${target.accent === '#47758a' ? 'slate-blue' : 'blue'} scrubs.`, source: 'Staff allocation terminal' },
       log: { title: 'Location verified', text: `The latest handover places ${target.name} inside ${target.room.name}, room ${target.room.number}. Their badge must match before you act.`, source: `${target.room.wing} wing handover log` },
     };
@@ -105,7 +106,7 @@ export class Mission {
   }
   identify() { if(this.challenge.verifyHandover&&!this.clues.some(c=>c.type==='log'))return false;if (!this.targetDown && !this.result) { this.identified = true; this.state = 'discovered'; } }
   canDamage(npc){
-    if(this.result||npc.dead||this.eliminatedIds.has(npc.id||npc))return false;
+    if(this.result||npc.hiddenDormant||npc.dead||this.eliminatedIds.has(npc.id||npc))return false;
     if(this.weaponRequired&&['security','police'].includes(npc.role)&&mayHitStaff(this,npc))return true;
     if(this.china)return this.targetDown?mayHitStaff(this,npc):!!npc.operationDoctor&&this.china.recordings.length===3;
     if(this.type==='evidence')return false;
@@ -131,8 +132,9 @@ export class Mission {
     return true;
   }
   beginEscape(suspicion=0){if(this.state!=='escape'||!this.timer){this.state='escape';this.timer=({relaxed:150,standard:110,hard:75})[this.difficulty]*this.challenge.escapeScale+(this.type==='rescue'?100:0)+(this.save.upgrades.suppressor?15:0)+(securityCount(this.round,this.playMode,this.difficulty)-1)*9;}this.suspicion=Math.max(this.suspicion,suspicion);}
-  collectKey(id){if(this.result||!['basement','theatre','laboratory'].includes(id)||this.keys.includes(id))return false;this.keys.push(id);return true;}
-  photograph(id){if(this.type!=='evidence'||this.result||!['ledger','consent','theatre'].includes(id)||this.photos.includes(id))return false;this.photos.push(id);if(this.photos.length===3)this.beginEscape(0);return true;}
+  recordEvidence(type,title,text,source='Mission evidence'){if(this.result||this.clues.some(c=>c.type===type))return null;const c={type,title,text,source,time:this.elapsed};this.clues.push(c);return c;}
+  collectKey(id){if(this.result||!['basement','theatre','laboratory'].includes(id)||this.keys.includes(id))return false;this.keys.push(id);if(this.type!=='standard')this.recordEvidence('key-'+id,id==='basement'?'Basement access secured':id==='theatre'?'Theatre key secured':'Laboratory key secured','Collected the '+id+' access key.');return true;}
+  photograph(id){if(this.type!=='evidence'||this.result||!['ledger','consent','theatre'].includes(id)||this.photos.includes(id))return false;this.photos.push(id);this.recordEvidence('photo-'+id,'Evidence photograph: '+id,'Photograph secured and saved in the KTD Evidence Journal.');if(this.photos.length===3)this.beginEscape(0);return true;}
   releasePatient(){if(this.type!=='rescue'||!this.keys.includes('basement')||!this.keys.includes('theatre')||this.patientReleased||this.result)return false;if(!this.rescueEncounterReady)return false;this.patientReleased=true;this.state='rescue-escort';this.timer=0;return true;}
   tick(dt) {
     if (this.result) return;

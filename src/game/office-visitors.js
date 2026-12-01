@@ -20,7 +20,7 @@ export class OfficeVisitors{
  }
  begin(now){if(this.started!==null)return;this.started=now;for(const v of this.entries){v.due=now+(v.index?18:12);const route=this.e.systems.navigationFor(v.n.floor).smoothRoute(v.waiting,v.goal);let last=v.waiting,length=0;for(const cell of route){const p={x:(cell.x-11)*3,z:(cell.z-11)*3};length+=distance(last,p);last=p;}v.leaveAt=v.due-length/v.n.speed-1.8;}}
  beginWalk(v,phase,goal){v.phase=phase;v.n.activity=null;v.n.path=[];this.e.routeNPC(v.n,goal);}
- canEnter(n){return !this.office.case.poisoned||n.role!=='patient'||this.discoveryAt!==null&&!!this.office.seal.failed&&this.entries.some(v=>v.n===n&&v.phase==='discovering');}
+ canEnter(n){return !this.office.case.poisoned||n.role!=='patient'||this.office.seal.collapsedAt!==null&&this.e.mission.elapsed>=Math.max(this.office.seal.collapsedAt+5,this.entryNotBefore??0,(this.office.doctor.bodyFall?.settledAt??this.office.seal.collapsedAt)+5)&&this.discoveryAt!==null&&!!this.office.seal.failed&&this.entries.some(v=>v.n===n&&v.phase==='discovering');}
  canUseDoor(n,door){return n.floor!==this.office.officeFloor||!this.office.doors.includes(door)||this.canEnter(n)||door.open&&this.office.roomOf(n.pos)===this.office.office.id;}
  // Standing up and route look-ahead are not door interactions. Walk within
  // arm's reach first; already-open doors still use the normal traffic queue.
@@ -43,7 +43,7 @@ export class OfficeVisitors{
   if(v.motion){const motion=v.motion,p=motion.update(Math.max(0,Math.min(.1,now-(v.motionAt??now))));v.motionAt=now;n.pos.set(p.x,p.y,p.z);n.baselineY=p.y;n.visual.root.rotation.y=v.seat.rotation;n.seatPose=p;if(motion.done){v.motion=null;if(motion.target){v.phase='ready';n.seated=true;}else{n.seated=false;n.seatPose=null;this.beginWalk(v,v.nextPhase,['entering','discovering'].includes(v.nextPhase)?v.goal:v.waiting);}}}
   return true;
  }
- collapse(now){this.discoveryAt=null;for(const v of this.entries){v.openedAt=null;v.visited=true;if(v.phase==='ready')continue;if(v.phase==='sitting'){continue;}if(v.motion&&v.motion.target===0){v.nextPhase='restaging';continue;}v.motion=null;this.beginWalk(v,'restaging',v.waiting);} }
+ collapse(now){this.entryNotBefore=now+5;this.discoveryAt=null;for(const v of this.entries){v.openedAt=null;v.visited=true;if(v.phase==='ready')continue;if(v.phase==='sitting'){continue;}if(v.motion&&v.motion.target===0){v.nextPhase='restaging';continue;}v.motion=null;this.beginWalk(v,'restaging',v.waiting);} }
  discover(){if(this.discoveryAt!==null||!this.office.seal.failed)return;this.discoveryAt=this.e.mission.elapsed;const v=this.entries.filter(v=>!v.n.dead&&!v.n.evacuated).sort((a,b)=>distance(a.n.pos,a.goal)-distance(b.n.pos,b.goal))[0];if(!v)return;
   if(v.n.seated||v.motion?.target===1){v.phase='standing';v.nextPhase='discovering';v.motionAt=this.e.mission.elapsed;v.motion=new SeatMotion(v.standing||v.waiting,v.seat);v.motion.amount=1;v.motion.stand();v.n.seated=false;}
   else{v.motion=null;this.beginWalk(v,'discovering',v.goal);}

@@ -23,6 +23,7 @@ export const PREMIUM_OUTFITS=[
  {id:'navy-pantsuit',gender:'female',name:'Navy pantsuit · white blouse',cost:115,base:'suit',color:'#2c3448',pants:'#2c3448',trim:'#ececea',shoes:'#12151c'},
  {id:'black-skirt-suit',gender:'female',name:'Black skirt suit · gloves & heels',cost:125,base:'suit',color:'#171a22',pants:'#20212a',trim:'#272b35',shoes:'#11131b'},
  {id:'white-jumpsuit',gender:'female',name:'White jumpsuit · tall lace-up boots',cost:150,base:'jumpsuit',color:'#eceeed',pants:'#eceeed',trim:'#171a20',shoes:'#101318'},
+ {id:'brown-coat-skirt',gender:'female',name:'Brown overcoat · denim skirt & sunglasses',cost:150,base:'coat-skirt',color:'#514038',pants:'#354555',trim:'#11151b',shoes:'#191c22'},
  {id:'latex',gender:'female',name:'Gloss black latex · signature boots',cost:140,base:'jumpsuit',color:'#101217',pants:'#101217',trim:'#929a9e',shoes:'#10141a'}
 ];
 export const premiumOutfitsFor=gender=>PREMIUM_OUTFITS.filter(o=>o.gender===gender);

@@ -16,7 +16,7 @@ export function fitPremium(model,person,item,h){
   geo.setAttribute('skinIndex',new T.Uint16BufferAttribute(si,4));geo.setAttribute('skinWeight',new T.Float32BufferAttribute(sw,4));const o=new T.SkinnedMesh(geo,m);o.name='Premium '+name;o.position.copy(top.position);o.quaternion.copy(top.quaternion);o.scale.copy(top.scale);o.skeleton=top.skeleton;o.bindMode=top.bindMode;o.bindMatrix.copy(top.bindMatrix);o.bindMatrixInverse.copy(top.bindMatrixInverse);top.parent.add(o);o.updateWorldMatrix(true,false);const inverse=o.matrixWorld.clone().invert().multiply(model.matrixWorld),p=geo.attributes.position;for(let i=0;i<p.count;i++){const v=new T.Vector3().fromBufferAttribute(p,i).applyMatrix4(inverse).applyMatrix4(inverseSkinMatrix(o,i));p.setXYZ(i,v.x,v.y,v.z);}geo.computeVertexNormals();geo.computeBoundingBox();geo.computeBoundingSphere();o.castShadow=o.receiveShadow=true;o.frustumCulled=false;o.userData.appearanceOwned=true;return own(o);
  }
  const torsoWeights=p=>{const t=T.MathUtils.clamp((p.y-hips.y)/(shoulder.y-hips.y),0,1);return [['Spine2',t],['Hips',1-t]];};
- function rings(rows,{start=0,end=Math.PI*2,centerZ=neck.z+.015,slit=false,openV=false}={}){const v=[],uv=[],idx=[],count=40;for(let row=0;row<rows.length;row++)for(let i=0;i<=count;i++){const[y,rx,rz]=rows[row],gap=openV?Math.asin(T.MathUtils.clamp((y-(shoulder.y-.25))*.42/Math.max(rx,.01),0,.92)):0,a=(openV?Math.PI/2+gap:start)+i/count*(openV?Math.PI*2-2*gap:end-start);v.push(Math.cos(a)*rx,y,centerZ+Math.sin(a)*rz);uv.push(i/count,row/(rows.length-1));if(row&&i&&!(slit&&row<3&&i>=9&&i<=12)){const b=row*(count+1)+i;idx.push(b,b-1,b-count-2,b,b-count-2,b-count-1);}}const g=new T.BufferGeometry();g.setAttribute('position',new T.Float32BufferAttribute(v,3));g.setAttribute('uv',new T.Float32BufferAttribute(uv,2));g.setIndex(idx);return g;}
+ function rings(rows,{start=0,end=Math.PI*2,centerZ=neck.z+.015,slit=false}={}){const v=[],uv=[],idx=[],count=40;for(let row=0;row<rows.length;row++)for(let i=0;i<=count;i++){const[y,rx,rz]=rows[row],a=start+i/count*(end-start);v.push(Math.cos(a)*rx,y,centerZ+Math.sin(a)*rz);uv.push(i/count,row/(rows.length-1));if(row&&i&&!(slit&&row<3&&i>=9&&i<=12)){const b=row*(count+1)+i;idx.push(b,b-1,b-count-2,b,b-count-2,b-count-1);}}const g=new T.BufferGeometry();g.setAttribute('position',new T.Float32BufferAttribute(v,3));g.setAttribute('uv',new T.Float32BufferAttribute(uv,2));g.setIndex(idx);return g;}
  for(const o of [top,bottom])if(o){for(const key of ['map','normalMap','roughnessMap','metalnessMap','aoMap'])o.material[key]=null;o.material.color.set(o===bottom?person.pants||item.pants:colour);o.material.roughness=fabric.roughness;o.material.metalness=fabric.metalness;}
  if(['black-tie','navy-pantsuit','black-skirt-suit'].includes(id)){
   fitOutfit(model,top,'suit',colour);
@@ -27,16 +27,84 @@ export function fitPremium(model,person,item,h){
   const waist=female?radius*.80:radius*.94;
   const torsoRows=[[hips.y-.04,radius*.99,.120],[hips.y+.11,waist,.116],[shoulder.y-.25,radius*.93,.130],[shoulder.y-.19,radius*.98,.139],[shoulder.y-.13,radius*1.01,.138],[shoulder.y-.06,radius,.125],[shoulder.y+.01,radius,.109],[neck.y+.025,.060,.055]];
   if(id==='latex'){
-   // Skin exists only inside the open V, so its natural chest contour cannot
-   // poke through the surrounding latex when the upper body bends.
-   const vertices=[],faces=[],rows=28,columns=24,start=shoulder.y-.25,end=neck.y+.025;
-   for(let row=0;row<=rows;row++){const y=T.MathUtils.lerp(start,end,row/rows),hi=torsoRows.findIndex(r=>r[0]>=y),lo=Math.max(0,hi-1),a=torsoRows[lo],b=torsoRows[Math.max(0,hi)],t=(y-a[0])/Math.max(.001,b[0]-a[0]),rx=T.MathUtils.lerp(a[1],b[1],t),rz=T.MathUtils.lerp(a[2],b[2],t),width=Math.min(rx*.92,(y-start)*.42)*.985;
-    for(let col=0;col<=columns;col++){const x=T.MathUtils.lerp(-width,width,col/columns),bust=Math.exp(-Math.pow((y-(shoulder.y-.12))/.095,2)),curve=.012*(Math.exp(-Math.pow((x-.055)/.044,2))+Math.exp(-Math.pow((x+.055)/.044,2)))-.006*Math.exp(-Math.pow(x/.020,2));vertices.push(x,y,neck.z+.015+rz*Math.sqrt(Math.max(0,1-x*x/(rx*rx)))-.006+bust*curve);if(row&&col){const d=row*(columns+1)+col,a=d-columns-2,b=a+1,c=d-1;faces.push(a,b,c,b,d,c);}}
+   const opening=shoulder.y-.234,collarY=neck.y-.01;
+   const sections=[
+    [hips.y-.04,radius*1.28,.126],
+    torsoRows[1],
+    [opening,radius*.93,.115],
+    [shoulder.y-.17,radius*.99,.125],
+    [shoulder.y-.103,radius*1.01,.121],
+    [shoulder.y-.025,radius*1.03,.093],
+    [shoulder.y+.031,radius*.89,.066],
+    [collarY,.061,.052],
+   ];
+   const curve=new T.SplineCurve(sections.map(([y,x])=>new T.Vector2(y,x)));
+   const depth=new T.SplineCurve(sections.map(([y,,z])=>new T.Vector2(y,z)));
+   const fabricRows=64;
+   function surface(t,u,skinSurface=false,edge=0){
+    const {x:y,y:rx}=curve.getPoint(t),rz=depth.getPoint(t).y;
+    const progress=T.MathUtils.clamp((y-opening)/(collarY-opening),0,1);
+    const width=.123*progress-.060*progress**3;
+    const gap=Math.asin(T.MathUtils.clamp(width/rx,0,.88));
+    const angle=Math.PI/2+(skinSurface?T.MathUtils.lerp(-.08-gap,gap+.08,u):edge?edge*(gap+u*.029):gap+u*(2*Math.PI-2*gap));
+    const x=Math.cos(angle)*rx,front=Math.max(0,Math.sin(angle));
+    const chest=Math.exp(-(((y-shoulder.y+.135)/.075)**2));
+    const contour=.032*(Math.exp(-(((x-.061)/.046)**2))+Math.exp(-(((x+.061)/.046)**2)))-.012*Math.exp(-((x/.023)**2));
+    const z=neck.z+.005+Math.sin(angle)*rz+contour*chest*front;
+    return [x,y,z+(skinSurface?-.005*front:edge?.0015:0)];
    }
-   const chestSkin=new T.BufferGeometry();chestSkin.setAttribute('position',new T.Float32BufferAttribute(vertices,3));chestSkin.setIndex(faces);skinned(chestSkin,torsoWeights,mat(person.skin||'#d4ad8d',{roughness:.9}),'open neckline skin');
+   function shell(sample,columns,reverse=false){
+    const vertices=[],faces=[];
+    for(let row=0;row<=fabricRows;row++)for(let col=0;col<=columns;col++){
+     vertices.push(...sample(row/fabricRows,col/columns));
+     if(row===0||col===0)continue;
+     const d=row*(columns+1)+col,c=d-1,b=d-columns-1,a=b-1;
+     faces.push(...(reverse?[a,c,b,b,c,d]:[a,b,c,b,d,c]));
+    }
+    const geometry=new T.BufferGeometry();
+    geometry.setAttribute('position',new T.Float32BufferAttribute(vertices,3));
+    geometry.setIndex(faces);
+    return geometry;
+   }
+   const weights=point=>{
+    const neckWeight=T.MathUtils.smoothstep(point.y,shoulder.y-.01,neck.y+.01);
+    const torso=torsoWeights(point);
+    return [...torso.map(([bone,weight])=>[bone,weight*(1-neckWeight)]),['Neck',neckWeight]];
+   };
+   // This rig has no skin below the neck seam. Extend the avatar's skin mesh
+   // under the garment with the same material and a contour through the chest.
+   const skinMaterial=skin.material.clone(),neckUV=skin.geometry.getAttribute('uv');
+   const chestSkin=shell((t,u)=>surface(.21+.79*t,u,true),32,true);
+   Object.assign(skinMaterial,{name:'Avatar torso skin',normalMap:null,roughnessMap:null,metalnessMap:null,aoMap:null,roughness:.67});
+   if(skinMaterial.map&&neckUV){
+    const points=coordinates(skin,model).points,throat=new T.Vector3(0,neck.y-.024,neck.z+.06);
+    let closest=0,nearest=Infinity;
+    for(let i=0;i<points.length;i++){
+     const distance=points[i].distanceToSquared(throat);
+     if(distance<nearest){nearest=distance;closest=i;}
+    }
+    const uv=new Float32Array(chestSkin.attributes.position.count*2);
+    for(let i=0;i<uv.length;i+=2){uv[i]=neckUV.getX(closest);uv[i+1]=neckUV.getY(closest);}
+    chestSkin.setAttribute('uv',new T.BufferAttribute(uv,2));
+   }else skinMaterial.map=null;
+   const colors=[],position=chestSkin.attributes.position;
+   for(let i=0;i<position.count;i++){
+    const x=position.getX(i),y=position.getY(i);
+    const sternum=Math.exp(-((x/.023)**2)-(((y-shoulder.y+.133)/.079)**2));
+    const warm=Math.exp(-(((y-shoulder.y+.113)/.081)**2));
+    colors.push(1-.05*sternum,1-.13*sternum-.035*warm,1-.17*sternum-.055*warm);
+   }
+   chestSkin.setAttribute('color',new T.Float32BufferAttribute(colors,3));
+   skinMaterial.vertexColors=true;
+   skinned(chestSkin,weights,skinMaterial,'open neckline skin');
+   skinned(shell((t,u)=>surface(t,u),64,true),weights,fabric,'fitted '+item.base);
+   const binding=mat('#141416',{roughness:.31,metalness:.06});
+   for(const edge of [-1,1])skinned(shell((t,u)=>surface(.285+.715*t,u,false,edge),2,edge>0),weights,binding,'open V zipper edge');
+  }else{
+   const rows=[[hips.y-.04,radius*.99,.120],[hips.y+.11,waist,.116],[shoulder.y-.13,radius*1.01,.138],[shoulder.y+.01,radius,.109],[neck.y+.025,.060,.055]];
+   const cloth=['shearling','biker','camel-coat','brown-coat-skirt'].includes(id)?mat(id==='shearling'?'#d8ccb8':'#12161e'):fabric;
+   skinned(rings(rows),torsoWeights,cloth,'fitted '+item.base);
   }
-
-  skinned(rings(id==='latex'?torsoRows:[[hips.y-.04,radius*.99,.120],[hips.y+.11,waist,.116],[shoulder.y-.13,radius*1.01,.138],[shoulder.y+.01,radius,.109],[neck.y+.025,.060,.055]],{openV:id==='latex'}),torsoWeights,['shearling','biker','camel-coat','brown-coat-skirt'].includes(id)?mat(id==='shearling'?'#d8ccb8':'#12161e'):fabric,'fitted '+item.base);
   fitSuitSleeves(model,top,fabric);
   const collar=rings([[neck.y-.035,.062,.060],[neck.y+.048,.059,.056]]);if(id!=='latex')skinned(collar,()=>[['Neck',1]],['shearling','biker','camel-coat','brown-coat-skirt'].includes(id)?black:fabric,'turtleneck collar');
   if(['shearling','biker','camel-coat','brown-coat-skirt'].includes(id)){
@@ -69,7 +137,7 @@ export function fitPremium(model,person,item,h){
  }
  if(['white-jumpsuit','latex'].includes(id)){
   // Source trousers preserve their full leg skinning and match the upper shell.
-  const zipStart=new T.Vector3(0,hips.y+.1,neck.z+.147),zipEnd=new T.Vector3(0,id==='latex'?shoulder.y-.25:neck.y+.02,id==='latex'?neck.z+.151:neck.z+.063);if(id==='latex')for(const side of [-1,1])tube(zipEnd,new T.Vector3(side*.11,neck.y-.025,neck.z+.075),.0022,.0022,'Spine2',silver,'open V zipper edge');tube(zipStart,zipEnd,.0022,.0022,'Spine2',silver,'front zip');
+  const zipStart=new T.Vector3(0,hips.y+.1,neck.z+.147),zipEnd=new T.Vector3(0,id==='latex'?shoulder.y-.234:neck.y+.02,id==='latex'?neck.z+.123:neck.z+.063);tube(zipStart,zipEnd,.0015,.0015,'Spine2',id==='latex'?black:silver,'front zip');
  }
  if(['midnight-chain','white-jumpsuit','black-tie','camel-coat'].includes(id)){
   skinned(rings([[hips.y+.025,radius*1.015,.13],[hips.y+.061,radius*1.015,.13]]),()=>[['Hips',1]],black,'waist belt');box([.045,.04,.012],[0,hips.y+.044,neck.z+.153],'Hips',silver,'belt buckle');
@@ -84,7 +152,9 @@ export function fitPremium(model,person,item,h){
   if(eyes.length){for(const side of[-1,1]){const box=new T.Box3().setFromPoints(eyes.filter(p=>p.x*side>0)),c=box.getCenter(new T.Vector3());c.z=box.max.z+.013;centers.push(c);const rim=new T.TorusGeometry(.025,.0018,6,28);rim.scale(1.15,.96,1);rim.translate(...c.toArray());add(rim,'Head',silver,'aviator metal frame');const lens=new T.CircleGeometry(.024,28);lens.scale(1.15,.96,1);lens.translate(c.x,c.y,c.z+.001);add(lens,'Head',mat('#101820',{roughness:.18,metalness:.18}),'aviator dark lens');tube(c.clone().add(new T.Vector3(side*.029,0,0)),c.clone().add(new T.Vector3(side*.055,-.008,-.10)),.0018,.0018,'Head',silver,'aviator temple');}tube(centers[0].clone().add(new T.Vector3(.026,.008,0)),centers[1].clone().add(new T.Vector3(-.026,.008,0)),.0017,.0017,'Head',silver,'aviator bridge');}
  }
  if(id==='latex'){
-  const chain=new T.TorusGeometry(.069,.0028,8,40);chain.rotateX(Math.PI/2);chain.translate(neck.x,neck.y-.035,neck.z+.01);add(chain,'Neck',silver,'chain necklace');
+  const chainPoints=[[-.052,-.019,.037],[-.042,-.041,.060],[-.022,-.058,.078],[0,-.064,.087],[.022,-.058,.078],[.042,-.041,.060],[.052,-.019,.037]];
+  const chainPath=new T.CatmullRomCurve3(chainPoints.map(([x,y,z])=>new T.Vector3(neck.x+x,neck.y+y,neck.z+z)));
+  add(new T.TubeGeometry(chainPath,24,.0016,6,false),'Neck',silver,'chain necklace');
   // Deliberately retain the existing regular female boot geometry.
   if(footwear){footwear.material.color.set(person.shoes||item.shoes);footwear.material.roughness=.30;}
  }else{

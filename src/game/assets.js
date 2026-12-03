@@ -410,7 +410,7 @@ export function portraitCamera(subject,options={}){
     if(options.fullBody||headPart)bounds.union(new THREE.Box3().setFromObject(object,true));
   });
   if(bounds.isEmpty())bounds.set(new THREE.Vector3(-.2,options.fullBody?0:1.48,-.18),new THREE.Vector3(.2,1.88,.18));
-  if(!options.fullBody&&subject.head){const joint=subject.head.getWorldPosition(new THREE.Vector3());bounds.min.y=Math.max(bounds.min.y,joint.y-.09);}
+  if(!options.fullBody&&subject.head){const joint=subject.head.getWorldPosition(new THREE.Vector3());bounds.min.y=options.upperBody?joint.y-.49:Math.max(bounds.min.y,joint.y-.09);}
   const center=bounds.getCenter(new THREE.Vector3()),size=bounds.getSize(new THREE.Vector3()),side=options.view==='side',half=Math.max(size.y,side?size.z:size.x)/2;
   const camera=new THREE.PerspectiveCamera(30,1,.01,12),depth=side?size.x:size.z;
   const distance=half*(options.fullBody?1.14:1.28)/Math.tan(Math.PI/12)+depth/2;

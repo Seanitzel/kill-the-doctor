@@ -3,7 +3,8 @@ import {evidenceLabel} from './campaign-locations.js';
 export function assignmentJournal(mission){
  if(!mission||mission.type==='standard')return [];
  if(mission.china)return [
-  `Use the hospital notices and schedules to locate ${mission.china.doctorName||'the consultant'}’s office before the ${Math.floor(mission.china.coverSeconds/60)}:00 meeting. Collect a spoon from the cafeteria station.`,
+  `Use the hospital notices and schedules to locate ${mission.china.doctorName}’s office. The doctor is due to join the illegal operation in the basement ${Math.floor(mission.china.coverSeconds/60)} minutes after the mission begins. Find and poison the doctor before that deadline.`,
+  'Collect a spoon from the cafeteria.',
   ...(mission.country?.id==='china'&&mission.playMode==='story'&&!mission.terror?['During the doctor’s break, search the cupboard inside his office for the glass privacy remote. Use it before mixing: the glass becomes dark, heavily dimmed glass from the hallway but stays transparent from inside. Visitors can still open the door and enter.']:[]),
   'Wait outside until the doctor has fully left for a break. Enter unseen and mix the fictional KTD compound into the personal coffee for 30 seconds. USE again or move away to stop early; progress is saved. Stirring stops automatically at 30/30 with the spoon-collection confirmation sound.',
   ...(mission.country?.id==='china'&&mission.playMode==='story'&&!mission.terror?['When the coffee is ready and mixing stops, use the cupboard remote to restore clear glass before leaving so you can watch the doctor return.']:[]),

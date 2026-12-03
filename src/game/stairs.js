@@ -1,5 +1,6 @@
 import * as T from "three";
 import {ALL_FLOORS} from "./layout.js";
+import {footprint} from './collision.js';
 import { mesh, sign } from "./assets.js";
 // Explicit physical landings: stairs never bypass the restricted basement gate.
 export const STAIR_UP = { x: -30, z: -17.2 },
@@ -34,24 +35,34 @@ export function addStairwell(group, batch, m, layout) {
       );
     }
     batch.box(m.floor, -31.5, offset + 1.72, -22.2, 5.1, 0.16, 1);cameraBox(-31.5,offset+1.72,-22.2,5.1,.16,1);
-    for (const x of [-34.1, -31.9, -31.1, -28.9]) {
-      for (const i of [0, 3, 6, 9]) {
-        const z = x < -31.5 ? -21.6 + i * 0.4 : -18 - i * 0.4,
-          y = offset + (x < -31.5 ? 1.8 : 0) + i * 0.18;
-        batch.box(m.steel, x, y + 0.6, z, 0.045, 1.15, 0.045);
+    const firstZ=-17.79,lastZ=-21.81,landingZ=-22.68,railHeight=.98;
+    const rail=(a,b)=>{
+      const start=new T.Vector3(...a),end=new T.Vector3(...b),delta=end.clone().sub(start);
+      const bar=mesh('cylinder',m.steel,[.034,delta.length()+.05,.034],start.lerp(end,.5).toArray(),base);
+      bar.quaternion.setFromUnitVectors(new T.Vector3(0,1,0),delta.normalize());
+    };
+    const post=(x,y,z)=>batch.box(m.steel,x,y+railHeight/2,z,.045,railHeight,.045);
+    for(const [x,upper] of [[-34,true],[-32,true],[-31,false],[-29,false]]){
+      const firstY=offset+(upper?3.6:0),lastY=offset+1.8;
+      rail([x,firstY+railHeight,firstZ],[x,lastY+railHeight,lastZ]);
+      for(let i=0;i<=4;i++){
+        const t=i/4,z=T.MathUtils.lerp(firstZ,lastZ,t);
+        const tread=offset+stairSurface(upper?-33:-30,z),railY=T.MathUtils.lerp(firstY,lastY,t)+railHeight;
+        batch.box(m.steel,x,(tread+railY)/2,z,.045,railY-tread,.045);
       }
-      const rail = mesh(
-        "box",
-        m.steel,
-        [0.055, 0.06, 4.5],
-        [x, offset + (x < -31.5 ? 3.16 : 1.36), -19.8],
-        base,
-      );
-      rail.rotation.x = x < -31.5 ? -0.423 : 0.423;
+      if(x===-34||x===-29){
+        rail([x,lastY+railHeight,lastZ],[x,lastY+railHeight,landingZ]);
+        post(x,lastY,landingZ);
+      }
     }
+    rail([-34,offset+1.8+railHeight,landingZ],[-29,offset+1.8+railHeight,landingZ]);
+    rail([-32,offset+1.8+railHeight,lastZ],[-31,offset+1.8+railHeight,lastZ]);
+    post(-31.5,offset+1.8,landingZ);
   };
   if (up) flight(0);
-  // The lower floor owns its upward flight; connected floor rendering supplies it.
+  // Ordinary floor movement stops at the stair lip. The stair links move the
+  // player along both flights and their landing at the correct elevations.
+  if(up||down)layout.stairBarrier=footprint(-31.5,-21.62,6,7.74,1.85,0,'stairwell');
   const label = sign(
     "STAIRS",
     `${up ? "↑ UP  " : ""}${down ? "↓ DOWN" : ""} · PUBLIC FLOORS`,
@@ -112,17 +123,17 @@ export function advanceStairs(e, dt) {
   if (forward < 0.3867) {
     const f = forward / 0.3867;
     x = -30;
-    z = T.MathUtils.lerp(-17.2, -22, f);
+    z = T.MathUtils.lerp(-17.2, -22.24, f);
     y = 1.8*T.MathUtils.clamp((-z-17.8)/4,0,1);
   } else if (forward < 0.6133) {
     const f = (forward - 0.3867) / 0.2266;
     x = T.MathUtils.lerp(-30, -33, f);
-    z = -22;
+    z = -22.24;
     y = 1.8;
   } else {
     const f = (forward - 0.6133) / 0.3867;
     x = -33;
-    z = T.MathUtils.lerp(-22, -17.2, f);
+    z = T.MathUtils.lerp(-22.24, -17.2, f);
     y = 3.6-1.8*T.MathUtils.clamp((-z-17.8)/4,0,1);
   }
   if (s.direction < 0) y -= 3.6;

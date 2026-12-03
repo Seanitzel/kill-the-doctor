@@ -407,6 +407,8 @@ test("level-six layouts have a rear exit and real stairs on every public floor; 
       e.levels.map((l) => buildHospital(l, e.materials, e.mission.country)),
     );
     assert.equal(e.levels[0].exits.length, 2);
+    assert.equal(e.canStand(-30,-20,.3,0),false);
+    assert.equal(e.canStand(STAIR_UP.x,STAIR_UP.z,.3,0),true);
     assert.equal(e.hospitals[0].entrances.length, 2);
     for (let f = 0; f < 3; f++) {
       assert.ok(

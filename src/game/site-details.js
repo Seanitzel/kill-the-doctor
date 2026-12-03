@@ -32,8 +32,9 @@ export function addNightStreet(group,batch,m,site,layout={}){
  const sharedBlue=!story||!profile||['france','england'].includes(site?.id),top=sharedBlue?facade:m.wall,lower=sharedBlue?facade:m.lowerWall||m.wall,split=sharedBlue?1.12:profile.lowerHeight||1.12;
  for(const [lo,hi]of [[left,-1.5],[4.5,right]]){const x=(lo+hi)/2,width=hi-lo;batch.box(lower,x,split/2,frontZ,width,split,depth);batch.box(top,x,(split+3.6)/2,frontZ,width,3.6-split,depth);if(story&&!sharedBlue){batch.box(m.stripe,x,1.03,frontZ+.135,width,.13,.025);batch.box(m.trim,x,.08,frontZ+.135,width,.16,.025);}}
  if(story)batch.box(top,1.5,3.32,frontZ,6,.96,depth);
- for(let floor=1;floor<floorCount;floor++){const y=floor*3.6;batch.box(facade,(left+right)/2,y+1.8,frontZ,right-left,3.6,depth);batch.box(m.steel,(left+right)/2,y,frontZ+.25,right-left,.16,.48);for(let x=Math.ceil((left+3)/3)*3;x<=right-3;x+=3){batch.box(m.steel,x,y+1.65,frontZ+.17,2.1,1.85,.08);batch.box((x+floor*3)%9===0?lit:window,x,y+1.65,frontZ+.23,1.95,1.7,.025);batch.box(m.steel,x,y+1.65,frontZ+.26,.05,1.75,.03);}}
- batch.box(m.steel,(left+right)/2,floorCount*3.6+.15,frontZ,right-left+1,.3,1.1);
+ const styled=addReferenceFacade(group,batch,site,left,right,frontZ+depth/2,floorCount);
+ if(!styled)for(let floor=1;floor<floorCount;floor++){const y=floor*3.6;batch.box(facade,(left+right)/2,y+1.8,frontZ,right-left,3.6,depth);batch.box(m.steel,(left+right)/2,y,frontZ+.25,right-left,.16,.48);for(let x=Math.ceil((left+3)/3)*3;x<=right-3;x+=3){batch.box(m.steel,x,y+1.65,frontZ+.17,2.1,1.85,.08);batch.box((x+floor*3)%9===0?lit:window,x,y+1.65,frontZ+.23,1.95,1.7,.025);batch.box(m.steel,x,y+1.65,frontZ+.26,.05,1.75,.03);}}
+ if(!styled)batch.box(m.steel,(left+right)/2,floorCount*3.6+.15,frontZ,right-left+1,.3,1.1);
  if(!profile?.glassEnds)for(const x of [left,right])batch.box(facade,x,floorCount*1.8,2,.25,floorCount*3.6,story?65.6:64);
  else for(const x of [left,right]){batch.box(facade,x,floorCount*3.6-.18,2,.25,.36,65.6);batch.box(facade,x,.12,2,.25,.24,65.6);}
  if(story){
@@ -55,7 +56,7 @@ export function addNightStreet(group,batch,m,site,layout={}){
  }
  // Distant unlit facades remain cheap instanced silhouettes.
  for(let i=0;i<8;i++){const x=-25+i*8,height=5+(i%3)*2;batch.box(asphalt,x,height/2,64,6,height,3);for(let j=0;j<3;j++)batch.box(yellow,x-1.5+j*1.3,2.8,62.45,.30,.50,.035);}
- const label=sign('MAIN ENTRANCE / EXIT','AUTOMATIC DOORS',4.2,.58,{background:'#203b46'});label.name='Automatic entrance and exit header';label.position.set(1.5,3.28,story?frontZ+depth/2+.025:34.35);label.rotation.y=story?0:Math.PI;group.add(label);if(story){const inside=sign('MAIN ENTRANCE / EXIT','AUTOMATIC DOORS',4.2,.58,{background:'#203b46'});inside.name='Entrance header · inside';inside.position.set(1.5,3.28,34.32);inside.rotation.y=Math.PI;group.add(inside);}
+ const label=sign('MAIN ENTRANCE / EXIT','AUTOMATIC DOORS',4.2,styled?.35:.58,{background:'#203b46',...(styled?{fontSize:54,subFontSize:31}:{})});label.name='Automatic entrance and exit header';label.position.set(1.5,styled?3.11:3.28,story?frontZ+depth/2+.025:34.35);label.rotation.y=story?0:Math.PI;group.add(label);if(story){const inside=sign('MAIN ENTRANCE / EXIT','AUTOMATIC DOORS',4.2,.58,{background:'#203b46'});inside.name='Entrance header · inside';inside.position.set(1.5,3.28,34.32);inside.rotation.y=Math.PI;group.add(inside);}
 }
 
 export function addRussianCityscape(group,layout){
@@ -66,4 +67,120 @@ export function addRussianCityscape(group,layout){
  }
  if(layout.floor!==0)city.box(material('#111e27'),0,-.25,40,220,.15,200);
  city.finish();return skyline;
+}
+
+const FACADES={
+ china:{stone:'#c5c7c2',frame:'#eff0e9',glass:'#477381',metal:'#5a6569'},
+ russia:{stone:'#d4d9d7',frame:'#edf3f4',glass:'#335771',metal:'#42515b'},
+ america:{stone:'#b8b6ad',frame:'#dfddd3',glass:'#427789',metal:'#425861'},
+ romania:{stone:'#d9d6ce',frame:'#eee9dd',glass:'#46586b',metal:'#303c50'},
+ england:{stone:'#bdb6aa',frame:'#767f85',glass:'#38545c',metal:'#564c40'},
+};
+function addReferenceFacade(group,batch,site,left,right,z,floors){
+ const colours=FACADES[site?.id];if(!colours)return false;
+ const [stone,frame,glass,metal]=Object.values(colours).map(colour=>material(colour));
+ glass.roughness=.24;glass.metalness=.18;
+ const warm=material('#a38654',{emissive:'#f4bb65',emissiveIntensity:.4});
+ const trimLight=material('#f7e6bb',{emissive:'#ffd98e',emissiveIntensity:.35});
+ const roof=floors*3.6,center=(left+right)/2,width=right-left,entry=1.5;
+ const face=(m,x,y,w,h,depth=.15,offset=0)=>batch.box(m,x,y,z+offset+depth/2,w,h,depth);
+ const canopy=(m,x,y,w,h,depth)=>face(m,x,y,w,h,depth,.06);
+ const strip=(x,y,w,h,spacing,litEvery=0)=>{
+   const count=Math.ceil(w/spacing),step=w/count;
+   face(glass,x,y,w,h,.08,.19);
+   for(let i=0;i<=count;i++){
+     const pane=x-w/2+i*step;
+     face(metal,pane,y,.07,h,.13,.23);
+     if(litEvery&&i<count&&i%litEvery===0)face(warm,pane+step/2,y,step-.105,h-.10,.025,.274);
+   }
+ };
+ const louvres=(x,y,w,h,spacing,depth=.45)=>{
+   const count=Math.floor(w/spacing);
+   for(let i=0;i<=count;i++)face(metal,x-w/2+i*w/count,y,.105,h,depth,.26);
+ };
+ const beam=(m,a,b,size)=>{
+   const start=new T.Vector3(...a),end=new T.Vector3(...b),delta=end.clone().sub(start);
+   const member=mesh('box',m,[size,delta.length(),size],start.lerp(end,.5).toArray(),group);
+   member.quaternion.setFromUnitVectors(new T.Vector3(0,1,0),delta.normalize());
+ };
+ // Each skin is outside the entrance wall, with the same clear portal below it.
+ face(stone,center,(3.6+roof)/2,width,roof-3.6);
+ for(const [lo,hi] of [[left,-1.65],[4.65,right]]){
+   const x=(lo+hi)/2,w=hi-lo;
+   face(stone,x,1.8,w,3.56);
+   strip(x,1.68,w-.65,1.8,2.55,7);
+ }
+ face(frame,center,roof,width+.36,.32,.55);
+
+ switch(site.id){
+  case 'china': {
+   // Tall offset glazed bay, pale frame and an independent louvred tower.
+   const tower=entry-8.6,height=roof-.8;
+   face(frame,tower,3.6+height/2,3.25,height,.86);
+   face(metal,tower,3.6+height/2,1.95,height-.65,.12,.86);
+   for(let y=4;y<roof+2.55;y+=.27)face(frame,tower,y,1.95,.04,.12,.97);
+   strip(entry+2.5,(3.6+roof)/2,16,roof-4.1,3.2,4);
+   for(let y=4.3;y<roof;y+=1.8)face(metal,entry+2.5,y,16,.085,.17,.28);
+   for(const side of [-1,1])face(frame,entry+2.5+side*8.25,(3.6+roof)/2,.5,roof-3.6,.5);
+   for(let y=5.4;y<roof;y+=3.6)for(const x of [left+7,right-6])strip(x,y,8.2,1.4,2.05,3);
+   canopy(frame,entry,3.56,9,.36,2.65);
+   break;
+  }
+  case 'russia': {
+   // Symmetrical white portal frames with slate fins through the centre.
+   const middle=(3.6+roof)/2;
+   for(const [x,w] of [[entry,11],[entry-18,7],[entry+18,7]]){
+     strip(x,middle,w,roof-4.15,1.58,5);
+     if(x===entry)louvres(x,middle,w-.52,roof-4.1,.36);
+     for(const side of [-1,1])face(frame,x+side*w/2,middle,.43,roof-3.6,.85);
+     face(frame,x,roof+.15,w+.55,.38,1.25);
+   }
+   canopy(frame,entry,3.56,12,.4,3.35);
+   break;
+  }
+  case 'america': {
+   // Broad horizontal curtain-wall bands and a recessed rooftop plant room.
+   for(let y=5.4;y<roof;y+=3.6){
+     strip(center,y,width-1.4,1.46,2.55,8);
+     face(frame,center,y-1.23,width,.53,.53);
+     face(metal,center,y+.82,width-.85,.12,.64);
+   }
+   batch.box(stone,entry+13,roof+1.16,z-1.75,15,2.32,3.8);
+   for(let y=roof+.35;y<roof+2.2;y+=.24)face(metal,entry+13,y,15,.06,.12,.15);
+   canopy(frame,entry,3.5,15,.35,3.7);
+   break;
+  }
+  case 'romania': {
+   // Recessed dark screen with narrow golden reveals set in a stone frame.
+   const centerY=(3.6+roof)/2,screen=34;
+   face(metal,entry,centerY,screen,roof-4.05,.18,.11);
+   louvres(entry,centerY,screen-.72,roof-4.35,.55,.74);
+   for(const side of [-1,1])face(frame,entry+side*(screen/2+.25),centerY,.52,roof-3.5,.92);
+   for(const [x,h] of [[entry-11,roof-5],[entry+12,roof-6.8]]){
+     face(trimLight,x,3.92+h/2,.12,h,.1,1.02);
+     face(trimLight,x+1.8,3.92+h,3.65,.12,.1,1.02);
+   }
+   for(let y=5.45;y<roof;y+=3.6){
+     strip(left+5,y,6.1,1.28,1.45,4);
+     strip(right-5,y,6.1,1.28,1.45,4);
+   }
+   canopy(frame,entry,3.51,16,.44,3.5);
+   break;
+  }
+  case 'england': {
+   // Glazed upper storeys beneath a continuous exposed truss canopy.
+   for(let y=5.5;y<roof;y+=3.6)strip(center,y,width-3,2.65,2.5,4);
+   canopy(frame,center,roof+.26,width-.6,.27,3.1);
+   for(let x=left+3;x<right-2;x+=5.5){
+     face(metal,x,(3.7+roof)/2,.21,roof-3.7,.35,.32);
+     beam(metal,[x,roof-1.55,z+.43],[x-1.6,roof+.11,z+2.94],.125);
+     beam(metal,[x,roof-1.55,z+.43],[x+1.6,roof+.11,z+2.94],.125);
+   }
+   canopy(metal,entry,3.53,14,.24,3.95);
+   for(const x of [entry-5,entry,entry+5])face(trimLight,x,3.39,.72,.035,2.1,.3);
+   break;
+  }
+ }
+ group.userData.facadeCountry=site.id;
+ return true;
 }

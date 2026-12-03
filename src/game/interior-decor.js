@@ -35,24 +35,29 @@ export function nigerianGalleryPlan(layout){
  const result=[],floor=floorOrdinal(layout.floor);
  for(const [side,x]of [left,right].entries()){
   const bays=faces.filter(f=>f.wall.x===x);
-  for(const [slot,z]of [-18,-15,-12,-6,0,3,6,9,12,18].entries()){
-   const face=bays.find(f=>f.wall.z===z);if(!face)continue;
-   const newSlot=[-12,0,12].indexOf(z),painting=slot%2?null:newSlot>=0?NIGERIAN_FAMILY_ART[2+floor*6+side*3+newSlot]:NIGERIAN_PAINTINGS[floor*4+side*2+(z===6?1:0)];
-   result.push({face,hallway:side===0?'west-end':'east-end',kind:painting?'painting':'artifact',painting,artifact:['textile','trays','spoons'][(floor+side+slot)%3]});
+  for(const [slot,z]of [-18,-12,0,6,12].entries()){
+   const face=bays.find(f=>f.wall.z===z);
+   if(!face)continue;
+   const newSlot=[-12,0,12].indexOf(z),painting=newSlot>=0?NIGERIAN_FAMILY_ART[2+floor*6+side*3+newSlot]:NIGERIAN_PAINTINGS[floor*4+side*2+(z===6?1:0)];
+   const hallway=side===0?'west-end':'east-end';
+   // Each solid bay carries one aligned display. Offset in wall space so
+   // the picture and its artifact share a consistent gap on both corridors.
+   result.push({hallway,kind:'painting',painting,face:{...face,z:z-.91}});
+   result.push({hallway,kind:'artifact',artifact:['textile','trays','spoons'][(floor+side+slot)%3],face:{...face,z:z+.91}});
   }
  }
  return result;
 }
 function panel(group,m,face,width,height,name,art){const root=new T.Group();root.name=name;root.position.set(face.x,2.45,face.z);root.rotation.y=face.rotation;group.add(root);mesh('box',m.wood,[width+.13,height+.13,.045],[0,0,0],root);mesh('plane',art,[width,height,1],[0,0,.026],root);return root;}
-function textile(group,m,face){const root=new T.Group();root.name='Nigerian woven wall tray and indigo textile';root.position.set(face.x,2.25,face.z);root.rotation.y=face.rotation;group.add(root);mesh('box',m.wood,[.85,1.1,.035],[0,0,0],root);mesh('box',m.artIndigo,[.74,.98,.045],[0,0,.025],root);
- for(let i=0;i<5;i++)for(let j=0;j<4;j++){const shape=mesh('box',m.linen,[.035,.11,.01],[-.27+j*.18,-.36+i*.18,.054],root);shape.rotation.z=(i+j)%2?Math.PI/4:-Math.PI/4;}
+function textile(group,m,face){const root=new T.Group();root.name='Nigerian woven wall tray and indigo textile';root.position.set(face.x,2.44,face.z);root.rotation.y=face.rotation;group.add(root);mesh('box',m.wood,[.73,1.0,.035],[-.22,0,0],root);mesh('box',m.artIndigo,[.64,.88,.045],[-.22,0,.025],root);
+ for(let i=0;i<5;i++)for(let j=0;j<4;j++){const shape=mesh('box',m.linen,[.035,.11,.01],[-.45+j*.15,-.32+i*.16,.054],root);shape.rotation.z=(i+j)%2?Math.PI/4:-Math.PI/4;}
  // A shallow woven domestic tray, rather than a sacred ceremonial object.
- const tray=mesh('cylinder',m.wood,[.27,.035,.27],[.55,.03,.06],root);tray.rotation.x=Math.PI/2;
- for(let i=0;i<7;i++){const line=mesh('box',m.linen,[.42,.012,.008],[.55,-.18+i*.06,.083],root);line.scale.x*=Math.sqrt(Math.max(.1,1-((i-3)/4)**2));}
+ const tray=mesh('cylinder',m.wood,[.24,.035,.24],[.43,.03,.06],root);tray.rotation.x=Math.PI/2;
+ for(let i=0;i<7;i++){const line=mesh('box',m.linen,[.42,.012,.008],[.43,-.15+i*.05,.083],root);line.scale.x*=Math.sqrt(Math.max(.1,1-((i-3)/4)**2));}
 }
 function wallArtifact(group,m,face,kind){
  if(kind==='textile'){const before=group.children.length;textile(group,m,face);return group.children[before];}
- const root=new T.Group();root.name=kind==='trays'?'Nigerian woven domestic tray arrangement':'Nigerian carved wooden serving spoons';root.position.set(face.x,2.4,face.z);root.rotation.y=face.rotation;group.add(root);
+ const root=new T.Group();root.name=kind==='trays'?'Nigerian woven domestic tray arrangement':'Nigerian carved wooden serving spoons';root.position.set(face.x,2.45,face.z);root.rotation.y=face.rotation;group.add(root);
  if(kind==='trays')for(let i=0;i<3;i++){
   const x=(i-1)*.43,y=i===1?.16:-.12,r=i===1?.31:.24,tray=mesh('cylinder',m.wood,[r,.035,r],[x,y,.035],root);tray.rotation.x=Math.PI/2;
   for(let row=-3;row<=3;row++)mesh('box',m.linen,[r*1.65*Math.sqrt(1-(row/4)**2),.012,.008],[x,y+row*r/4,.06],root);
@@ -70,8 +75,7 @@ export function addCountryDecor(group,batch,m,layout,profile,{colliders=[]}={}){
   m.artIndigo||=new T.MeshStandardMaterial({color:'#263d62',roughness:.95});
   // Curated galleries occupy the two far side corridors, with a separate
   // pair of family pictures at the marked entrance walls. Each painting
-  // appears once in the entire hospital, with a domestic artifact between it
-  // and the next painting.
+  // appears once in the hospital alongside a domestic artifact.
   group.userData.nigerianGallery=[];
   if(layout.floor===0)for(const [i,face]of entranceFaces(layout).entries()){const painting=NIGERIAN_FAMILY_ART[i],root=panel(group,m,face,1.6,1.2,'Nigerian entrance family painting',m[painting[0]]);root.userData.artwork=painting[1];batch.addObject(root);}
   for(const item of nigerianGalleryPlan(layout)){

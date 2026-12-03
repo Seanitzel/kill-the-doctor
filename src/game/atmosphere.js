@@ -183,7 +183,7 @@ export class HospitalLife {
     return true;
   }
   appointmentHUD(){
-    const e=this.engine,item=this.targetCase;if(!item||!e.mission.recordsNotice||item.appointment.startedAt===null||e.mission.targetDown)return null;
+    const e=this.engine,item=this.targetCase;if(!item||item.appointment.startedAt===null||e.mission.targetDown||!e.mission.recordsNotice&&e.mission.country.id!=='france')return null;
     const a=item.appointment,id=`${item.room.floor}:${item.room.id}`,privacy=this.privacy.rooms.get(id),warning=this.privacy.active===id&&privacy?.stage==='requested'?Math.max(0,Math.ceil(privacy.warningDelay-(e.mission.elapsed-privacy.enteredAt))):null;
     return {room:item.room.name,floor:item.room.floor,complete:a.completed,seconds:a.remaining(e.mission.elapsed),warningSeconds:warning,inside:this.privacy.active===id&&!a.completed,warnings:privacy?.warnings||0};
   }

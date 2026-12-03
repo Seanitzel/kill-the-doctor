@@ -9,7 +9,10 @@ const distance=(a,b)=>Math.hypot(a.x-b.x,a.z-b.z);
 export function securityAlert(m){if(m.type==='rescue'&&!m.policeAlert)return false;if(m.china&&!m.policeAlert)return false;return m.suspicion>80||m.state==='escape'&&(!m.china||!!m.policeAlert);}
 export class MissionSystems{
   constructor(engine){this.e=engine;this.scan=0;this.magnet=null;this.evacuating=false;this.navigation=[];}
-  navigationFor(floor){return this.navigation[floor]||(this.navigation[floor]=new EgressNavigation(this.e.levels[floor],this.e.hospitals[floor].colliders));}
+  navigationFor(floor){
+    const {levels,hospitals}=this.e,layout=levels[floor],colliders=hospitals[floor].colliders;
+    return this.navigation[floor]||=new EgressNavigation(layout,layout.stairBarrier?[...colliders,layout.stairBarrier]:colliders);
+  }
   prepare(){for(let floor=0;floor<this.e.levels.length;floor++){const nav=this.navigationFor(floor);nav.fieldFor(floor?{x:0,z:-24}:{x:0,z:39});}}
   route(n,goal){const nav=this.navigationFor(n.floor),raw=nav.route(n.pos,goal);n.path=nav.smoothPath(n.pos,raw);n.cursor=0;n.wait=.7;n.routeGoal={x:goal.x,z:goal.z};n.routeAt=this.e.mission.elapsed;n.progress=null;}
 
@@ -21,12 +24,12 @@ export class MissionSystems{
     }
     n.visual.root.rotation.set(0,0,0);n.activity=null;n.seated=n.lying=false;n.baselineY=0;n.pos.y=0;n.hitOffset=null;n.reaction=0;n.path=[];n.cursor=0;
   }
-  startEvacuation(){
-    if(this.e.mission.type==='rescue'||this.evacuating||this.e.mission.china&&!this.e.mission.policeAlert)return;this.evacuating=true;if(this.e.life){if(this.e.life.queue)this.e.life.queue.length=0;if(this.e.life.dialogues)this.e.life.dialogues.length=0;this.e.life.privacy?.leave();}this.e.audio.cancelVoices?.();this.alarmAt=this.e.mission.elapsed;this.alarmAnnounced=true;this.e.audio.sound('alarm');this.escapePhase=this.e.mission.type==='standard'?'security':'evacuating';this.waitingAccomplices=this.e.npcs.filter(n=>this.e.mission.type==='standard'&&!n.dead&&!n.escapeThreat&&n.id!=='target'&&!!(n.complicity||complicityFor(n)));this.e.escapeThreats?.reserve?.(this.waitingAccomplices);for(const n of this.waitingAccomplices){n.complicity||=complicityFor(n);n.accompliceHeld=true;n.path=[];n.activity='rest';n.reporting=null;n.evacuating=false;}this.e.notify(this.e.mission.type==='standard'?(this.e.mission.playMode==='story'&&this.e.mission.story?.hidden>0?'Security is responding.':'Escape is open. Security is responding.'):'The alarm is active. Stay together and reach the main entrance.','danger');for(const entrance of this.e.hospitals?.[0]?.entrances||[]){entrance.open=true;updateEntrance(entrance,true,2);}this.e.nextBlackout=Math.min(this.e.nextBlackout??Infinity,this.e.mission.elapsed+8+this.e.mission.random()*8);this.e.audio.nextBeep=(this.e.audio.ctx?.currentTime||0)+2.4;
+  startEvacuation({targetShot=false}={}){
+    if(this.e.mission.type==='rescue'||this.evacuating||this.e.mission.china&&!this.e.mission.policeAlert)return;this.evacuating=true;if(this.e.life){if(this.e.life.queue)this.e.life.queue.length=0;if(this.e.life.dialogues)this.e.life.dialogues.length=0;this.e.life.privacy?.leave();}this.e.audio.cancelVoices?.();this.alarmAt=this.e.mission.elapsed;this.alarmAnnounced=true;if(!targetShot)this.e.audio.sound('alarm');this.escapePhase=this.e.mission.type==='standard'?'security':'evacuating';this.waitingAccomplices=this.e.npcs.filter(n=>this.e.mission.type==='standard'&&!n.dead&&!n.escapeThreat&&n.id!=='target'&&!!(n.complicity||complicityFor(n)));this.e.escapeThreats?.reserve?.(this.waitingAccomplices);for(const n of this.waitingAccomplices){n.complicity||=complicityFor(n);n.accompliceHeld=true;n.path=[];n.activity='rest';n.reporting=null;n.evacuating=false;}this.e.notify(this.e.mission.type==='standard'?(this.e.mission.playMode==='story'&&this.e.mission.story?.hidden>0?'Security is responding.':'Escape is open. Security is responding.'):'The alarm is active. Stay together and reach the main entrance.','danger');for(const entrance of this.e.hospitals?.[0]?.entrances||[]){entrance.open=true;updateEntrance(entrance,true,2);}this.e.nextBlackout=Math.min(this.e.nextBlackout??Infinity,this.e.mission.elapsed+8+this.e.mission.random()*8);this.e.audio.nextBeep=(this.e.audio.ctx?.currentTime||0)+2.4;
     for(const level of this.e.levels)for(const door of level.doors){door.locked=false;door.open=true;}
     for(const n of this.e.npcs){if(n.dead||n.baby||n.rescuePatient||n.accompliceHeld||['police','security'].includes(n.role)||n===this.e.extras?.lure?.contact&&n.lying||n.emergencyResponder)continue;if(n.recruit?.state==='recruited'){n.reporting=null;n.evacuating=false;n.activity=null;n.path=[];n.recruit.nextRoute=0;continue;}n.sneezeUntil=0;if(n.tissue)n.tissue.visible=false;n.evacLane=((this.e.npcs.indexOf(n)*7)%6)*.48+.15;n.evacGoal=n.floor?{x:0,z:-24}:{x:0,z:39};n.evacPending=true;n.activity=null;n.path=[];n.reporting=null;n.evacuating=true;n.evacSpeed=n.blind?1.25:2.8+this.e.mission.random()*2;n.reaction=.15+this.e.mission.random()*1.4;n.evacHesitateAt=this.e.mission.elapsed+5+this.e.mission.random()*9;}
-    const nearby=this.e.npcs.filter(n=>n.floor===this.e.floor&&!n.dead&&!n.baby).slice(0,3);for(const [i,n]of nearby.entries())this.e.audio.evacuationScream?.(n.person,{x:n.pos.x,y:1.5,z:n.pos.z,floor:n.floor},i*.7);
-    this.e.hooks.soundCaption?.('People scream. Staff and ambulatory patients rush toward the exits. Security responds immediately. Newborns remain protected.');
+    const nearby=targetShot?[]:this.e.npcs.filter(n=>n.floor===this.e.floor&&!n.dead&&!n.baby).slice(0,3);for(const [i,n]of nearby.entries())this.e.audio.evacuationScream?.(n.person,{x:n.pos.x,y:1.5,z:n.pos.z,floor:n.floor},i*.7);
+    this.e.hooks.soundCaption?.(`${targetShot?'An alarm sounds.':'People scream.'} Staff and ambulatory patients rush toward the exits. Security responds immediately. Newborns remain protected.`);
   }
   witness(n,reason='weapon'){
     const e=this.e;if(reason==='weapon'&&e.mission.type==='standard'&&e.mission.legitimateDraw&&!e.mission.targetDown){if(!n.targetWarning){n.targetWarning=true;e.audio.dialogue?.('Move! They have a gun!',n.person,.8,true,{x:n.pos.x,y:1.5,z:n.pos.z,floor:n.floor});e.targetThreat?.panic();this.stand(n,e.levels[n.floor].elevator);this.route(n,e.levels[n.floor].elevator);n.panic=true;}return;}if(e.mission.china&&n.operationDoctor){e.objectives?.china?.panicDoctors();return;}if(e.mission.type==='rescue'&&e.floor===3){e.objectives.rescue?.begin();return;}
@@ -69,6 +72,7 @@ export class MissionSystems{
   }
   update(dt){
     const e=this.e;if((e.mission.targetDown&&!e.mission.china&&(!e.mission.covertDeath||e.mission.bodyDiscovered))&&!this.evacuating)this.startEvacuation();
+    if(e.weaponDrawn&&e.checkAssignmentWeaponWitness?.())return;
     this.updateEscape();this.scan-=dt;
     if((e.mission.state!=='escape'&&!e.mission.targetDown||e.mission.china&&!e.mission.policeAlert)&&!(e.mission.type==='rescue'&&e.floor===3)&&e.weaponDrawn&&this.scan<=0){
       this.scan=.18;let reporting=e.npcs.filter(n=>n.reporting&&!n.dead).length;

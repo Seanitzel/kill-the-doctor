@@ -23,5 +23,11 @@ export async function initializeNative({background,back}) {
   } catch(error){cleanup();throw error;}
 }
 
-export async function nativeAnnouncement(text,volume){if(!native)return;try{await TextToSpeech.speak({text,lang:"en-US",rate:.95,pitch:1,volume,category:"playback"});}catch{}}
+export async function nativeAnnouncement(text,volume,language='en-US'){
+  if(!native)return;
+  const options={text,lang:language,rate:.95,pitch:1,volume,category:'playback'};
+  try{await TextToSpeech.speak(options);}catch{
+    if(language!=='en-US')await TextToSpeech.speak({...options,lang:'en-US'}).catch(()=>{});
+  }
+}
 export function stopNativeSpeech(){if(native)TextToSpeech.stop().catch(()=>{});}

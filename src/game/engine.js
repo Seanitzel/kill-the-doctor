@@ -1,3 +1,4 @@
+import {nigerianCaption} from './country-voices.js';
 import {syncStairFloors} from './stairs.js';
 import {patientPages} from './hospital-announcements.js';
 import {SteadyLighting} from './steady-lighting.js';
@@ -305,7 +306,7 @@ export class GameEngine {
       yield floor;
     }
   }
-  say(text, label = 'PUBLIC ADDRESS') { if(this.mission)this.nextPA=Math.max(this.nextPA||0,this.mission.elapsed+75);this.hooks.announcement?.({ text:announcementCaption(text), label }); this.audio.announce?.(text); }
+  say(text, label = 'PUBLIC ADDRESS') { if(this.mission)this.nextPA=Math.max(this.nextPA||0,this.mission.elapsed+75);this.hooks.announcement?.({ text:announcementCaption(this.mission?.country.id==='nigeria'&&storyVoiceMode(this.mission)!=='other'?nigerianCaption(text):text), label }); this.audio.announce?.(text); }
   notify(text, kind = 'info') { if(kind==='guidance'){if(this.settings.helpfulGuidance===false)return;this.guidanceSeen??=new Set();if(this.guidanceSeen.has(text))return;this.guidanceSeen.add(text);}this.hooks.notify?.({ text, kind }); }
   toggleDuck(){this.cover?.leave();this.touchInput.crouch=!this.touchInput.crouch;this.touchInput.hide=false;}
   toggleHide(){if(this.mission&&!this.paused){this.cover||=new CoverSystem(this);this.cover.toggle();}}
@@ -381,7 +382,7 @@ export class GameEngine {
       this.requestDoor(i.door,!i.door.open);
     }
     if (['directory', 'schedule', 'log'].includes(i.type)) {
-      if(i.type==='directory'&&this.mission.type==='standard'&&!this.mission.recordsNotice){if(this.floor!==this.mission.informationBoardFloor){this.notify('General department information · check the other hospital information boards for current notices.');return;}this.mission.recordsNotice=true;const room=evidenceRoom(this.mission.country);this.mission.recordsLocation=room;this.hooks.clue?.({title:'Locate the rota',source:'Hospital information',text:`Consult the doctor’s rota to locate your assigned doctor. The confidential rota is in ${evidenceLabel(this.mission.country)}. ${this.covert?.rotaSearch?'Find the storage key in ground-floor Maintenance, then wait outside Room 205 for the appointment to finish before searching its cupboard.':'Wait for the custodian to leave, then collect the document unseen.'}`});this.notify(`Locate ${evidenceLabel(this.mission.country)}`,'clue');this.emitHUD();return;}
+      if(i.type==='directory'&&this.mission.type==='standard'&&!this.mission.recordsNotice){if(this.floor!==this.mission.informationBoardFloor){this.notify('General department information · check the other hospital information boards for current notices.');return;}this.mission.recordsNotice=true;const room=evidenceRoom(this.mission.country);this.mission.recordsLocation=room;this.hooks.clue?.({title:'Locate the rota',source:'Hospital information',text:`Consult the doctor’s rota to locate your assigned doctor. The confidential rota is in ${evidenceLabel(this.mission.country)}. ${this.covert?.rotaSearch?'Wait outside Room 205 for the appointment to finish before searching its cupboard.':'Wait for the custodian to leave, then collect the document unseen.'}`});this.notify(`Locate ${evidenceLabel(this.mission.country)}`,'clue');this.emitHUD();return;}
       if(this.covert?.restrictClue(i.type))return;
       const clue = this.mission.clue(i.type);
       if (clue) { this.emitHUD();this.audio.sound('clue'); this.hooks.clue?.(clue); this.notify(clue.title, 'clue'); }
@@ -418,7 +419,14 @@ export class GameEngine {
   aimingAtTarget(ray=this.aimRay()){
     const n=this.npcs.find(n=>n.id==='target'&&!n.dead&&n.floor===this.floor);if(!n)return false;
     const hit=bodyHit(n.visual,ray,weaponInfo(this.mission.save,this.weaponKind).range);if(!hit)return false;
-    return !this.hospitals[this.floor].colliders.some(c=>{if(this.weaponKind==='sniper'&&c.bulletGlass)return false;const t=c.object?.pivot?segmentDoor3D(ray.origin,hit.point,c.object):segmentHit3D(ray.origin,hit.point,obstacleBounds(c));return t!==null&&t<.99;});
+    return this.aimIsClear(ray,hit.point);
+  }
+  aimIsClear(ray,point){
+    return !this.hospitals[this.floor].colliders.some(c=>{
+      if(this.weaponKind==='sniper'&&c.bulletGlass)return false;
+      const t=c.object?.pivot?segmentDoor3D(ray.origin,point,c.object):segmentHit3D(ray.origin,point,obstacleBounds(c));
+      return t!==null&&t<.99;
+    });
   }
   yieldOfficeExit(n,room){
     if(!n||n.dead||n.floor!==this.floor||!room)return;
@@ -437,7 +445,9 @@ export class GameEngine {
     return true;
   }
   drawWeapon({aiming=false,ray=null}={}){
-    const m=this.mission;if(!m||m.result||this.paused||!m.weaponRequired)return false;if(m.type==='rescue'&&this.floor!==3){this.notify('Keep the rescue weapon holstered until you enter the basement.','guidance');return false;}
+    const m=this.mission;if(!m||m.result||this.paused||!m.weaponRequired)return false;
+    if(this.checkAssignmentWeaponWitness(aiming,ray))return false;
+    if(m.type==='rescue'&&this.floor!==3){this.notify('Keep the rescue weapon holstered until you enter the basement.','guidance');return false;}
     if(m.type==='standard'&&!m.targetDown&&!m.policeAlert){
       const confronting=aiming&&this.aimingAtTarget(ray||this.aimRay());
       m.legitimateDraw=!!confronting;
@@ -445,7 +455,27 @@ export class GameEngine {
     }
     this.weaponDrawn=true;return true;
   }
-  weaponWitness(patientsOnly=false){return this.npcs.find(n=>(!patientsOnly||n.role==='patient')&&!n.dead&&!n.evacuated&&!n.baby&&!n.blind&&!n.lying&&!n.rescuePatient&&n.recruit?.state!=='recruited'&&n.floor===this.floor&&seesDrawnWeapon(n.pos,this.playerPos,n.visual.root.rotation.y,this.lineOfSight(n.pos,this.playerPos),this.mission.challenge?.witnessRange||11));}
+  checkAssignmentWeaponWitness(aiming=this.aiming,ray=null){
+    const m=this.mission;
+    if(m.type==='standard'||!m.weaponRequired||m.result)return false;
+    const witness=this.weaponWitness(false,n=>!n.hiddenDormant&&distance(n.pos,this.playerPos)<(m.challenge?.witnessRange||11));
+    if(!witness)return false;
+    if(aiming){
+      ray??=this.aimRay();
+      let nearest=weaponInfo(m.save,this.weaponKind).range,target=null,point=null;
+      for(const n of this.npcs){
+        if(n.floor!==this.floor||n.hiddenDormant||n.dead||n.evacuated)continue;
+        const hit=bodyHit(n.visual,ray,nearest);
+        if(hit){nearest=hit.distance;target=n;point=hit.point;}
+      }
+      if(target?.operationDoctor&&!target.rescueSurrendered&&this.aimIsClear(ray,point))return false;
+    }
+    this.weaponDrawn=false;this.aiming=false;
+    m.finish(false,'A witness saw you holding a weapon without aiming at an assigned doctor.');
+    this.finish();
+    return true;
+  }
+  weaponWitness(patientsOnly=false,eligible=()=>true){return this.npcs.find(n=>eligible(n)&&(!patientsOnly||n.role==='patient')&&!n.dead&&!n.evacuated&&!n.baby&&!n.blind&&!n.lying&&(!n.rescuePatient||this.mission.type!=='standard')&&n.recruit?.state!=='recruited'&&n.floor===this.floor&&seesDrawnWeapon(n.pos,this.playerPos,n.visual.root.rotation.y,this.lineOfSight(n.pos,this.playerPos),this.mission.challenge?.witnessRange||11));}
   setAiming(value){if(value&&!this.mission?.photoOnly&&!this.weaponDrawn&&!this.drawWeapon({aiming:true}))return;this.aiming=!!value;}
   toggleAim(){this.setAiming(!this.aiming);this.emitHUD();}
   toggleWeapon(){if(this.paused)return;if(this.mission?.photoOnly){this.setAiming(!this.aiming);this.notify(this.aiming?'Camera ready · center the evidence and take a photo':'Camera lowered');this.emitHUD();return;}if(!this.weaponDrawn){if(!this.drawWeapon())return;}else this.weaponDrawn=false;if(!this.weaponDrawn)this.aiming=false;this.notify(this.weaponDrawn?'Weapon drawn · stay out of sight':'Weapon holstered');this.emitHUD();}
@@ -495,9 +525,14 @@ export class GameEngine {
       if(allowed===false){this.emitHUD();return;}
       if(!allowed){this.emitHUD();return;}
       if(best.role!=='patient'){best.dead=true;beginBodyFall(best,this);best.reporting=null;this.hooks.hit?.();}
-      if (before !== 'escape' && this.mission.state === 'escape'&&!this.mission.china) {
+      const targetShot=this.mission.type==='standard'&&best.id==='target'&&this.mission.targetDown;
+      if(targetShot){
+        this.audio.targetScream?.(best.person,{x:best.pos.x,y:1.5,z:best.pos.z,floor:best.floor});
+        this.audio.sound('alarm',{targetShot:true});
+      }
+      if ((before !== 'escape'||targetShot) && this.mission.state === 'escape'&&!this.mission.china) {
         if(this.mission.type!=='standard')this.say('Code blue. Security incident reported. All staff follow emergency protocol. Police units are responding.', 'EMERGENCY PROTOCOL');
-        this.systems?.startEvacuation();this.notify(this.mission.type==='rescue'?'Alarm raised · stop both operating doctors, release the patient and escape':(this.mission.playMode==='story'&&this.mission.story?.hidden>0?'Alarm active · security is responding.':'Escape before police arrive.'),'danger'); this.hooks.emergency?.();
+        this.systems?.startEvacuation({targetShot});this.notify(this.mission.type==='rescue'?'Alarm raised · stop both operating doctors, release the patient and escape':(this.mission.playMode==='story'&&this.mission.story?.hidden>0?'Alarm active · security is responding.':'Escape before police arrive.'),'danger'); this.hooks.emergency?.();
       } else if(!this.mission.result&&best.id!=='target')this.notify(this.mission.china?(this.mission.targetDown?'Operating team stopped · escape with the recordings':`Operating doctors stopped · ${this.mission.operationDoctors.length}/2`):this.mission.type==='rescue'?(this.mission.targetDown?'Operation stopped · release and escort the patient':`Operating doctors stopped · ${this.mission.operationDoctors.length}/${this.objectives?.rescue?.entries.length||2}`):['security','police'].includes(best.role)?'Armed response stopped':`Accomplice bonus +${STAFF_BONUS} coins · escape to bank it`,'clue');
       if (this.mission.result) this.finish();
     } else { if(this.floor===3)this.objectives?.china?.panicDoctors();this.mission.suspicion = Math.min(100, this.mission.suspicion + (this.mission.save.upgrades.suppressor ? 8 : 20)); }
@@ -542,7 +577,7 @@ export class GameEngine {
   }
   canStand(x,z,radius=.3,floor=this.floor,from=null,actor=null,structureClearance=STRUCTURE_CLEARANCE){
     const cell=tileAt(x,z);if(!this.levels[floor].cells.has(key(cell.x,cell.z)))return false;
-    const colliders=this.hospitals[floor].colliders;for(let i=0;i<colliders.length;i++){const c=colliders[i];if(actor&&c.seatOwner===actor.id)continue;const b=c.object?c:obstacleBounds(c),r=(c.object||c.type==='wall')?Math.max(radius,structureClearance):radius;if(!blocksBody(b))continue;const depth=bodyPenetration(x,z,r,b);if(depth<=.00001)continue;if(from){const previous=bodyPenetration(from.x,from.z,r,b);if(previous>.00001&&depth<=previous+.000001)continue;}return false;}return true;
+    const colliders=this.hospitals[floor].colliders,stairs=this.levels[floor].stairBarrier;for(let i=stairs?-1:0;i<colliders.length;i++){const c=i<0?stairs:colliders[i];if(actor&&c.seatOwner===actor.id)continue;const b=c.object?c:obstacleBounds(c),r=(c.object||c.type==='wall')?Math.max(radius,structureClearance):radius;if(!blocksBody(b))continue;const depth=bodyPenetration(x,z,r,b);if(depth<=.00001)continue;if(from){const previous=bodyPenetration(from.x,from.z,r,b);if(previous>.00001&&depth<=previous+.000001)continue;}return false;}return true;
   }
   nearStructure(pos,floor,radius=1.5){const list=this.hospitals?.[floor]?.colliders;if(!list)return false;for(let i=0;i<list.length;i++){const b=obstacleBounds(list[i]);if(blocksBody(b)&&circleOverlaps(pos.x,pos.z,radius,b))return true;}return false;}
   canMoveTo(x,z,structureClearance=STRUCTURE_CLEARANCE){
@@ -586,7 +621,14 @@ export class GameEngine {
     this.playerRunning=running;const speed = (running ? 5.5 : this.crouched ? 1.3 : this.aiming ? 1.85 : 3.35) * modifier * (this.impairment > 0 ? .53 : 1) * injurySpeed(this.playerInjury);
     const amount = Math.max(1,Math.hypot(f, strafe));
     const old = this.playerPos.clone();
-    if(office?.mixingApproach&&!moving)office.moveToMixingPosition(dt);else this.move((Math.sin(this.yaw) * f - Math.cos(this.yaw) * strafe) * speed * dt / amount, (Math.cos(this.yaw) * f + Math.sin(this.yaw) * strafe) * speed * dt / amount);
+    const dx=(Math.sin(this.yaw)*f-Math.cos(this.yaw)*strafe)*speed*dt/amount;
+    const dz=(Math.cos(this.yaw)*f+Math.sin(this.yaw)*strafe)*speed*dt/amount;
+    if(office?.mixingApproach&&!moving)office.moveToMixingPosition(dt);
+    else {
+      const stairs=dz<0&&Math.abs(dx)<-dz&&old.z+dz<=-17.38&&old.z>=-17.55&&this.levels[this.floor].stairLinks?.find(link=>Math.abs(old.x+dx-link.x)<.65);
+      if(stairs&&beginStairs(this,stairs))return {moving:true,running:false};
+      this.move(dx,dz);
+    }
     const actual = this.playerPos.distanceTo(old) / dt;this.playerSpeed=actual;
     this.player.root.position.copy(this.playerPos); this.player.root.position.y=this.playerPos.y;
     const coffeeOffice=this.objectives?.china||this.covert?.advanced,mixing=coffeeOffice?.poisonAction||coffeeOffice?.action,cup=coffeeOffice?.cupPoint||coffeeOffice?.cup?.position;const desiredYaw = this.cover?.active?.normal&&!this.cover.peeking?Math.atan2(this.cover.active.normal.x,this.cover.active.normal.z):mixing?mixingYaw(this.playerPos,cup):office?.mixingApproach?Math.atan2(office.mixingApproach.x-old.x,office.mixingApproach.z-old.z):this.aiming || !moving ? this.yaw : Math.atan2(Math.sin(this.yaw) * f - Math.cos(this.yaw) * strafe, Math.cos(this.yaw) * f + Math.sin(this.yaw) * strafe);

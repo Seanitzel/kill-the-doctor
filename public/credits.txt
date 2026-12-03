@@ -135,3 +135,8 @@ Model: https://replicate.com/elevenlabs/v3
 Audio source details: audio/countries/SOURCES.txt
 Earlier Qwen3-TTS designed voices remain bundled as legacy fallback assets;
 their provenance and licenses remain in audio/dialogue/.
+
+NIGERIA STORY DIALOGUE
+Nigerian Pidgin dialogue and announcements were generated with ElevenLabs v3
+via Replicate, using Rachel and Drew. The recording manifest lists the
+prediction IDs and file checksums. Model: https://replicate.com/elevenlabs/v3

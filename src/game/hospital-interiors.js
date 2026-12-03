@@ -8,7 +8,7 @@ export const INTERIORS=Object.freeze({
  france:{wall:'#eeeae2',lower:'#e2dfd5',floor:'#c4c7c2',grout:'#acb0ab',accent:'#526c73',chair:'#c9a773',metal:'#adb7b7',wood:'#bca17a',ceiling:'slats',style:'French timber and daylight'},
  nigeria:{ceilingColor:'#dbdedb',ceilingGrout:'#b7bcb9',lowerHeight:1.65,wall:'#d9b096',lower:'#7b9877',floor:'#a29b88',grout:'#817d6c',accent:'#486957',chair:'#696e59',metal:'#8a897c',wood:'#796950',worn:true,style:'Nigerian peach and green wards'},
  china:{flooring:'marble',groutWidth:3.8,glassHalls:true,wall:'#eef1ef',lower:'#e0e8e8',floor:'#d6deda',grout:'#c1cdca',accent:'#2877b3',chair:'#a6c5ce',metal:'#c3d1d6',wood:'#c2cbd0',technology:true,style:'Chinese clinical robotics'},
- india:{wall:'#d7c4aa',lower:'#986949',floor:'#a8a395',grout:'#8a897b',accent:'#786449',chair:'#81765e',metal:'#9c9b8b',wood:'#775138',worn:true,ornament:'lotus',style:'Indian brown and framed craft'},
+ india:{plainCeiling:'#f0e5cf',wall:'#d7c4aa',lower:'#986949',floor:'#a8a395',grout:'#8a897b',accent:'#786449',chair:'#81765e',metal:'#9c9b8b',wood:'#775138',worn:true,ornament:'lotus',style:'Indian brown and framed craft'},
  russia:{glassEnds:true,ceilingColor:'#b9cbd3',ceilingGrout:'#9baeb8',wall:'#e9eeec',lower:'#d5e0e3',floor:'#3677ad',grout:'#2e6191',accent:'#426d96',chair:'#5285a6',metal:'#b6c8d2',wood:'#bec8cf',style:'Russian blue clinical tiles'},
  venezuela:{grainy:true,ceilingColor:'#929292',ceilingGrout:'#717171',wall:'#e9dec7',lower:'#d4c6ad',floor:'#797979',grout:'#585858',accent:'#657b75',chair:'#7b9186',metal:'#9ca7a4',wood:'#b9aa92',style:'Venezuelan cream and grey'},
  america:{glassEnds:true,wall:'#e6e0d4',lower:'#d6cebb',floor:'#bf9562',grout:'#937044',accent:'#657c83',chair:'#537188',metal:'#afb8b8',wood:'#a77b4d',flooring:'wood',style:'American warm wood care'},
@@ -24,7 +24,8 @@ export function createInterior(base,mission){
  if(profile.glassHalls||profile.glassEnds){materials.hallGlass=new T.MeshStandardMaterial({color:'#badbe2',transparent:true,opacity:.23,roughness:.2,metalness:.08,depthWrite:false});materials.hallFrost=new T.MeshStandardMaterial({color:'#d9e7e8',transparent:true,opacity:.74,roughness:.85,depthWrite:false});}
  materials.lowerWall=materials.wall.clone();materials.lowerWall.color.set(profile.lower);
  const map=finishTexture(profile);maps.push(map);materials.floor.map=map;materials.floor.color.set('#ffffff');materials.floor.roughness=profile.worn||profile.grainy?.84:profile.flooring?.includes('marble')?.28:.46;materials.floor.metalness=0;if(profile.grainy){materials.floor.bumpMap=map;materials.floor.bumpScale=.012;}
- if(profile.ceiling||profile.ceilingColor){const ceiling=finishTexture(profile,true);maps.push(ceiling);materials.ceiling.map=ceiling;materials.ceiling.color.set('#ffffff');}
+ if(profile.plainCeiling){materials.ceiling.map=null;materials.ceiling.color.set(profile.plainCeiling);}
+ else if(profile.ceiling||profile.ceilingColor){const ceiling=finishTexture(profile,true);maps.push(ceiling);materials.ceiling.map=ceiling;materials.ceiling.color.set('#ffffff');}
  if(profile.country==='romania'||mission.country.id==='romania'){materials.ceiling.metalness=.38;materials.ceiling.roughness=.3;materials.ceiling.emissive?.set('#78561c');materials.ceiling.emissiveIntensity=.13;}
  const art=interiorArt(materials,mission.country.id,maps);
  materials.light.emissive?.set(mission.country.id==='romania'?'#ffe3b5':profile.worn?'#f4e7ce':'#d5e9f4');

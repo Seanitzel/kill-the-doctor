@@ -162,13 +162,58 @@ export class HospitalAudio {
     if (name === 'cough') { this.noise(.25, .25, 1000); this.delay(() => this.noise(.2, .2, 600), 280); }
     if (name === 'empty') this.tone(240, .035, .08, 'square');
     if (name === 'reload') { this.noise(.08, .12, 2300); this.delay(() => this.noise(.12, .13, 1300), 480); }
+    if(name==='alarm'&&options.targetShot){
+      this.tone(510,.31,.105,'sine');
+      this.delay(()=>this.tone(405,.35,.075,'triangle'),230);
+      this.delay(()=>this.tone(510,.28,.055,'sine'),490);
+      return;
+    }
     if (name === 'alarm') { this.tone(660, .3, .2); this.delay(() => this.tone(440, .3, .2), 320); }
   }
   purchaseCoin(){
-    if(this.disposed||!this.settings?.volume)return;const Audio=globalThis.AudioContext||globalThis.webkitAudioContext;if(!this.ctx&&!Audio)return;const temporary=!this.ctx,ctx=this.ctx||new Audio(),epoch=this.controlEpoch;
-    Promise.resolve(ctx.resume()).then(()=>{if(this.disposed){if(temporary)ctx.close().catch(()=>{});return;}const now=ctx.currentTime,gain=ctx.createGain();gain.gain.value=this.settings.volume*.08;gain.connect(ctx.destination);for(const [delay,freq,duration]of [[0,2100,.08],[.025,3250,.06]]){const o=ctx.createOscillator(),g=ctx.createGain();o.type='triangle';o.frequency.value=freq;g.gain.setValueAtTime(1,now+delay);g.gain.exponentialRampToValueAtTime(.001,now+delay+duration);o.connect(g);g.connect(gain);o.onended=()=>{o.disconnect();g.disconnect();};o.start(now+delay);o.stop(now+delay+duration);}setTimeout(()=>{gain.disconnect();if(temporary)ctx.close().catch(()=>{});else if(!this.enabled&&this.controlEpoch===epoch)ctx.suspend().catch(()=>{});},160);}).catch(()=>{if(temporary)ctx.close().catch(()=>{});});
+    if(this.disposed||!this.settings?.volume)return;
+    const Audio=globalThis.AudioContext||globalThis.webkitAudioContext;
+    if(!this.ctx&&!Audio)return;
+    const temporary=!this.ctx,ctx=this.ctx||new Audio(),epoch=this.controlEpoch;
+    Promise.resolve(ctx.resume()).then(()=>{
+      if(this.disposed){if(temporary)ctx.close().catch(()=>{});return;}
+      const now=ctx.currentTime,mix=ctx.createGain();
+      mix.gain.value=this.settings.volume*.095;
+      mix.connect(ctx.destination);
+      const cue=[
+        [0,3050,.10,.23,.015,'sine'],
+        [.07,245,.37,.58,.039,'triangle'],
+        [.09,490,.25,.20,.023,'sine'],
+        [.31,205,.35,.44,.051,'triangle'],
+        [.34,410,.26,.13,.050,'sine'],
+      ];
+      for(const [offset,frequency,length,level,attack,type] of cue){
+        const start=now+offset,oscillator=ctx.createOscillator(),envelope=ctx.createGain();
+        oscillator.type=type;
+        oscillator.frequency.setValueAtTime(frequency,start);
+        oscillator.frequency.exponentialRampToValueAtTime(frequency*.94,start+length);
+        envelope.gain.setValueAtTime(.001,start);
+        envelope.gain.linearRampToValueAtTime(level,start+attack);
+        envelope.gain.exponentialRampToValueAtTime(.001,start+length);
+        oscillator.connect(envelope);
+        envelope.connect(mix);
+        oscillator.onended=()=>{oscillator.disconnect();envelope.disconnect();};
+        oscillator.start(start);oscillator.stop(start+length);
+      }
+      setTimeout(()=>{
+        mix.disconnect();
+        if(temporary)ctx.close().catch(()=>{});
+        else if(!this.enabled&&this.controlEpoch===epoch)ctx.suspend().catch(()=>{});
+      },720);
+    }).catch(()=>{if(temporary)ctx.close().catch(()=>{});});
   }
   coinStack(){if(!this.enabled||!this.ctx)return;this.tone(2100,.055,.065,'triangle');this.delay(()=>this.tone(3250,.035,.035,'sine'),18);this.noise(.025,.025,4200);}
+  targetScream(person,position){
+    const female=person?.gender==='female',name=female?'evacuation-scream':'distress-male',gain=female?.52:.47;
+    this.playSample(name,position,gain);
+    this.sampleNodes(name,position,gain*.17,false,null,{startDelay:.13});
+    this.sampleNodes(name,position,gain*.055,false,null,{startDelay:.27});
+  }
   evacuationScream(person,position,offset=0){const cue=()=>{if(person?.gender==='female')this.playSample('evacuation-scream',position,.65);else this.playSample('distress-male',position,.48);};if(offset)this.delay(cue,offset*1000);else cue();}
   flight({elapsed=0}={}){
     if(!this.ownsContext(this.ctx)||!this.enabled||!this.samples['flight-airplane'])return null;
@@ -297,7 +342,8 @@ export class HospitalAudio {
     if(this.utterance){this.utterance.onend=null;this.utterance.onerror=null;}
     synth.cancel();this.speechPriority=priority;const serial=++this.speechSerial;
     const utterance=new SpeechSynthesisUtterance(text);utterance.lang=person.voiceLanguage||'en-US';utterance.rate=1;utterance.pitch=1;utterance.volume=this.settings.volume*Math.min(1,gain)*(priority>1?.7:.85);
-    const english=synth.getVoices().filter(v=>v.lang.toLowerCase().startsWith((person.voiceLanguage||'en').slice(0,2).toLowerCase())),american=english.filter(v=>/^en[-_]US/i.test(v.lang)),voices=american.length?american:english;
+    const language=(person.voiceLanguage||'en-US').toLowerCase(),english=synth.getVoices().filter(v=>v.lang.toLowerCase().startsWith(language.slice(0,2)));
+    const local=english.filter(v=>v.lang.toLowerCase().replace('_','-')===language),voices=local.length?local:english;
     const match=person.gender==='female'?/Samantha|Zira|Victoria|Susan|Allison|Joanna|Female/i:/David|Alex|Fred|Aaron|Tom|Male/i;
     const voice=voices.find(v=>match.test(v.name))||voices[person.gender==='female'?0:Math.min(1,voices.length-1)];if(voice)utterance.voice=voice;
     const finish=()=>{if(!this.disposed&&serial===this.speechSerial){this.speechPriority=0;this.utterance=null;}};utterance.onend=finish;utterance.onerror=finish;this.utterance=utterance;synth.speak(utterance);
@@ -326,7 +372,21 @@ export class HospitalAudio {
     if(this.disposed||!this.enabled||!this.settings.speech||!this.settings.volume)return;
     if(options.isCurrent&&!options.isCurrent())return;
     if(options.speakerId)for(const record of [...this.activeSamples])if(record.speakerId===options.speakerId)this.releaseSample(record,true);
-    const take=options.countryTake||countryVoice(text,person);if(take?.pending)return;if(take)person={...person,voiceLanguage:take.language};const ctx=this.ctx,baseKey=dialogueKey(text,person.gender),epoch=this.voiceEpoch;
+    const take=options.countryTake||countryVoice(text,person);
+    if(take?.pending)return;
+    if(take?.fallbackLanguage){
+      person={...person,voiceLanguage:take.fallbackLanguage};
+      if(!take.key){
+        const speak=()=>native?nativeAnnouncement(take.spokenText,this.settings.volume*gain,take.fallbackLanguage):this.speak(take.spokenText,person,gain,urgent?4:1);
+        if(options.publicAddress&&this.ctx){
+          this.paChimeBuffer||=announcementChimeBuffer(this.ctx);
+          this.sampleNodes('pa-chime',position||this.listenerPosition,.65,false,this.paChimeBuffer,{publicAddress:true});
+          this.delay(()=>{if(options.announcementSerial===this.announcementSerial)speak();},780);
+        }else speak();
+        return;
+      }
+    }else if(take)person={...person,voiceLanguage:take.language};
+    const ctx=this.ctx,baseKey=dialogueKey(text,person.gender),epoch=this.voiceEpoch;
     if(!this.ownsContext(ctx)){if(!options.publicAddress&&!take?.strict)this.speak(take?.spokenText||text,person,gain,urgent?4:1);return;}
     const key=take?.key||baseKey+(dialogueRegion(person)==='southern'?'-alt':'');
     try {
@@ -341,7 +401,7 @@ export class HospitalAudio {
     if(this.disposed||!this.enabled||!this.settings.speech||!this.settings.volume||!ANNOUNCEMENT_LINES.includes(text)&&!isCountryPage(text))return;
     const announcementSerial=this.announcementSerial=(this.announcementSerial||0)+1;
     for(const record of [...this.activeSamples])if(record.publicAddress)this.releaseSample(record,true);
-    if(isCountryPage(text)&&!ANNOUNCEMENT_LINES.includes(text)){if(this.ctx&&this.enabled){this.paChimeBuffer||=announcementChimeBuffer(this.ctx);this.sampleNodes('pa-chime',this.listenerPosition,.65,false,this.paChimeBuffer,{publicAddress:true});this.delay(()=>{if(announcementSerial===this.announcementSerial){if(native)nativeAnnouncement(text,this.settings.volume*.56);else this.speak(text,{gender:'female'},.8,4);}},780);}return;}
+    if(this.countryId!=='nigeria'&&isCountryPage(text)&&!ANNOUNCEMENT_LINES.includes(text)){if(this.ctx&&this.enabled){this.paChimeBuffer||=announcementChimeBuffer(this.ctx);this.sampleNodes('pa-chime',this.listenerPosition,.65,false,this.paChimeBuffer,{publicAddress:true});this.delay(()=>{if(announcementSerial===this.announcementSerial){if(native)nativeAnnouncement(text,this.settings.volume*.56);else this.speak(text,{gender:'female'},.8,4);}},780);}return;}
     return this.dialogue(text,{gender:'female',voiceRegion:'standard',voiceCountry:this.countryId,voiceRole:'staff',voicePlayMode:this.voicePlayMode,voiceOrdinal:0},text.includes('staff directory')?.46:.8,true,this.listenerPosition,{publicAddress:true,announcementSerial,rate:text.includes('staff directory')?.95:1});
   }
   update(dt, proximity, emergency, impairment, moving, running,footfalls=null) {

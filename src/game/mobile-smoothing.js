@@ -10,12 +10,12 @@ export function boundedSamples(renderer,type){
  try{const color=gl.getInternalformatParameter(gl.RENDERBUFFER,type===HalfFloatType?gl.RGBA16F:gl.RGBA8,gl.SAMPLES),depth=gl.getInternalformatParameter(gl.RENDERBUFFER,gl.DEPTH_COMPONENT24,gl.SAMPLES);return color.includes(2)&&depth.includes(2)?2:0;}catch{return 0;}
 }
 export class MobileSmoothing {
-  constructor(renderer) {
+  constructor(renderer,{multisample=true}={}) {
     this.sceneTarget = new WebGLRenderTarget(1, 1, {
       type: renderer.extensions?.has('EXT_color_buffer_float') ? HalfFloatType : UnsignedByteType,
       depthBuffer: true, stencilBuffer: false, samples: 0,
     });
-    this.sampleLimit=boundedSamples(renderer,this.sceneTarget.texture.type);this.sceneTarget.samples=this.sampleLimit;this.sceneTarget.resolveDepthBuffer=false;
+    this.sampleLimit=multisample?boundedSamples(renderer,this.sceneTarget.texture.type):0;this.sceneTarget.samples=this.sampleLimit;this.sceneTarget.resolveDepthBuffer=false;
     this.colorTarget = new WebGLRenderTarget(1, 1, {depthBuffer: false, stencilBuffer: false, samples: 0});
     this.output = new OutputPass();
     this.fxaa = new ShaderPass(FXAAShader);

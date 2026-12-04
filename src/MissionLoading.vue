@@ -11,7 +11,7 @@ const progress=computed(()=>Math.round(Math.max(0,Math.min(1,props.stage?.progre
       <TriangleAlert v-if="error" class="preparation-symbol" :size="32"/>
       <h1>{{error?'Let’s get you back in.':'Game loading'}}</h1>
       <p v-if="error" role="alert">{{error}}</p>
-      <template v-if="!error"><div class="preparation-track" role="progressbar" aria-label="Game loading" :aria-valuenow="progress" aria-valuemin="0" aria-valuemax="100"><i :style="{width:progress+'%'}"></i></div><div class="preparation-meta"><span>{{progress}}%</span></div></template>
+      <template v-if="!error"><p role="status">{{stage?.label}}</p><div class="preparation-track" role="progressbar" aria-label="Game loading" :aria-valuenow="progress" aria-valuemin="0" aria-valuemax="100"><i :style="{width:progress+'%'}"></i></div><div class="preparation-meta"><span>{{progress}}%</span></div></template>
       <div v-if="error" class="preparation-actions"><button class="primary" @click="emit('retry')">TRY AGAIN <RotateCcw :size="17"/></button><button class="secondary" @click="emit('lighter')">TRY LIGHTER GRAPHICS <ArrowRight :size="17"/></button><button class="text-button" @click="emit('reload')">Reload game</button></div>
       <button class="preparation-back" @click="emit('cancel')"><ArrowLeft :size="15"/> {{error?'Return to menu':'Cancel & return to menu'}}</button>
       <small v-if="error">Your coins, upgrades and campaign progress are saved.</small>

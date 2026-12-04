@@ -64,13 +64,14 @@ import {HospitalVisitors} from './visitors.js';
 import {HospitalIncidents} from './incidents.js';
 import { advanceSprint } from './movement.js';
 import {disposeObjectResources} from './resources.js';
-import {prepareGameplayGraphics} from './gameplay-graphics.js';
-import {StartTask,canceledStart} from './startup.js';
+import {drawFirstGameplayFrame,prepareGameplayGraphics} from './gameplay-graphics.js';
+import {checkStartupContext,GraphicsStartupError,StartTask,canceledStart} from './startup.js';
 const UP = new THREE.Vector3(0, 1, 0), DOWN=new THREE.Vector3(0,-1,0);
 const clamp = THREE.MathUtils.clamp;
 const distance = (a, b) => Math.hypot(a.x - b.x, a.z - b.z);
 export class GameEngine {
-  constructor(container, settings, hooks = {}) {
+  constructor(container, settings, hooks = {}, {compatibility=false}={}) {
+    this.compatibility=compatibility;
     this.disposed=false;this.startGeneration=0;this.pauseRevision=0;this.lastFrameAt=-Infinity;this.viewFrustum=new THREE.Frustum();this.viewMatrix=new THREE.Matrix4();this.npcSphere=new THREE.Sphere(new THREE.Vector3(),1.8);this.nearestFixtures=[];this.lightDirection=new THREE.Vector3();this.cameraRevision='northline-v2';this.mobile=touchDevice();this.touchInput=createTouchInput();this.inputEvents={move:0,look:0,shot:0};this.performance={frames:0,fps:0,last:performance.now()};
     this.container = container; this.settings = settings; this.hooks = hooks; this.keys = new Set(); this.paused = true; this.mission = null;
     this.contactGrip=new THREE.Vector3();this.cameraZoom=1;this.floor = 0; this.yaw = Math.PI; this.pitch = -.04; this.flashlight = false; this.aiming = false; this.crouched = false;this.crouchWeight=0;
@@ -81,12 +82,13 @@ export class GameEngine {
     this.renderSize = new THREE.Vector2();
     this.hospitals=[];this.handlers={};
     try{
-    this.renderer=this.createRenderer();this.smoothing=this.mobile?new MobileSmoothing(this.renderer):null;
+    this.renderer=this.createRenderer();this.smoothing=this.mobile&&!compatibility?new MobileSmoothing(this.renderer,{multisample:false}):null;
     this.renderer.setPixelRatio(Math.min(devicePixelRatio, 1.7)); this.renderer.shadowMap.enabled = true; this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
     this.renderer.toneMapping = THREE.ACESFilmicToneMapping; this.renderer.toneMappingExposure = 1.16;
     this.renderer.domElement.setAttribute('aria-label', this.mobile ? '3D hospital game. Move with the joystick, drag to look, and tap USE to interact.' : '3D hospital game. Use WASD to move, E to interact, F for flashlight, and M for map.'); this.renderer.domElement.tabIndex = 0;
     container.appendChild(this.renderer.domElement);
-    this.materials = hospitalMaterials();for(const m of Object.values(this.materials))if(m.map)m.map.anisotropy=Math.min(8,(this.renderer.capabilities?.getMaxAnisotropy?.()||1)); this.levels = missionFloorIds(1).map(i=>makeLayout(i)); for(const layout of this.levels){const h=this.buildFloor(layout);this.hospitals.push(h);h.group.visible=layout.floor===0;this.scene.add(h.group);}
+    this.materials = hospitalMaterials();for(const m of Object.values(this.materials))if(m.map)m.map.anisotropy=Math.min(8,(this.renderer.capabilities?.getMaxAnisotropy?.()||1)); this.levels = [makeLayout(0)];
+    const menuHospital=this.buildFloor(this.levels[0]);this.hospitals.push(menuHospital);this.scene.add(menuHospital.group);
     this.navLayouts=this.levels.map((layout,floor)=>makeNavigation(layout,this.hospitals[floor].colliders));
     this.ambient = new THREE.HemisphereLight('#dbe9f4', '#3e5264', 1.15); this.scene.add(this.ambient);
     this.localLights = Array.from({ length: this.mobile ? 3 : 6 }, () => { const light = new THREE.PointLight('#cfeaff', 10, 11, 1.5); this.scene.add(light); return light; });
@@ -108,14 +110,14 @@ export class GameEngine {
     this.ensureAssets().catch(()=>{});
     }catch(error){try{this.dispose();}catch{}throw error;}
   }
-  createRenderer(){return new THREE.WebGLRenderer({antialias:!this.mobile,powerPreference:this.mobile?'default':'high-performance'});}
+  createRenderer(){return new THREE.WebGLRenderer({antialias:!this.mobile&&!this.compatibility,powerPreference:this.mobile||this.compatibility?'default':'high-performance'});}
   renderScene(){if(this.smoothing)this.smoothing.render(this.renderer,this.scene,this.camera);else this.renderer.render(this.scene,this.camera);}
   buildFloor(layout){return buildHospital(layout,this.materials);}
   ensureAssets(){
     if(this.assets)return Promise.resolve(this.assets);
     if(this.assetsPromise)return this.assetsPromise;
     const controller=new AbortController();this.assetsController=controller;
-    const pending=loadCharacters({textureLimit:this.mobile?512:1024,clothTextureLimit:this.mobile?256:512,signal:controller.signal,onProgress:value=>{this.assetProgress=value;if(!this.disposed){this.hooks.assets?.(value);if(this.startTask)this.hooks.loading?.({...value,progress:value.progress*.35});}}}).then(assets=>{
+    const pending=loadCharacters({textureLimit:this.compatibility?256:this.mobile?512:1024,clothTextureLimit:this.compatibility?128:this.mobile?256:512,signal:controller.signal,onProgress:value=>{this.assetProgress=value;if(!this.disposed){this.hooks.assets?.(value);if(this.startTask)this.hooks.loading?.({...value,progress:value.progress*.35});}}}).then(assets=>{
       if(this.disposed){disposeCharacterAssets(assets,this.renderer);return null;}
       this.assets=assets;this.ready=true;this.error=null;this.hooks.ready?.();return assets;
     }).catch(error=>{if(!this.disposed){this.error=error;this.hooks.error?.(error);}throw error;}).finally(()=>{if(this.assetsPromise===pending)this.assetsPromise=null;if(this.assetsController===controller)this.assetsController=null;});
@@ -155,15 +157,13 @@ export class GameEngine {
         event.preventDefault();
         this.contextLost=true;
         this.audio.pause(true);
-        const error=new Error('The graphics connection was interrupted.');
-        if(this.mission&&!this.starting&&!this.mission.result){
+        if(this.starting){
+          this.startTask?.cancel(new GraphicsStartupError());
+        }else if(this.mission&&!this.mission.result){
           this.keys.clear();this.resetTouch();
           this.aiming=false;this.dragging=false;
           this.hooks.graphics?.(true);
           this.hooks.notify?.({text:'Graphics interrupted · reconnecting…',kind:'warning'});
-        }else{
-          this.startTask?.cancel(error);
-          if(!this.mission?.result){this.runtimeFailed=true;this.hooks.fatal?.(error);}
         }
       },
       webglcontextrestored:()=>{
@@ -194,7 +194,7 @@ export class GameEngine {
   resize() {
     const w=this.container.clientWidth,h=this.container.clientHeight;
     if(!w||!h)return;
-    const ratio=renderPixelRatio({mobile:this.mobile,quality:this.settings.quality,deviceRatio:devicePixelRatio,width:w,height:h});if(Math.abs(this.renderer.getPixelRatio()-ratio)>.001)this.renderer.setPixelRatio(ratio);
+    const ratio=renderPixelRatio({mobile:this.mobile,quality:this.compatibility?'low':this.settings.quality,deviceRatio:devicePixelRatio,width:w,height:h});if(Math.abs(this.renderer.getPixelRatio()-ratio)>.001)this.renderer.setPixelRatio(ratio);
     this.camera.aspect=w/h;this.camera.updateProjectionMatrix();
     // CSS owns canvas size. Inline pixel heights become stale on iOS browser toolbars.
     this.renderer.setSize(w,h,false);
@@ -207,7 +207,7 @@ export class GameEngine {
   applySettings(settings) {
     this.settings = settings; this.audio.setSettings(settings);
     this.renderer.toneMappingExposure=1.16*THREE.MathUtils.clamp(settings.brightness??1,.75,1.75);
-    this.renderer.shadowMap.enabled = settings.quality !== 'low';if(this.mobile){this.flash.shadow.mapSize.set(512,512);this.overhead.shadow.mapSize.set(512,512);} this.resize();
+    this.renderer.shadowMap.enabled = !this.compatibility&&settings.quality !== 'low';if(this.mobile){this.flash.shadow.mapSize.set(512,512);this.overhead.shadow.mapSize.set(512,512);} this.resize();
   }
   start(mission,gender){
     if(this.disposed)return Promise.resolve(false);
@@ -219,9 +219,12 @@ export class GameEngine {
     const pauseRevision=this.pauseRevision;let assembled=false;const baseline=new Set(this.scene?.children||[]);
     try{
       await task.stage('Preparing your assignment',.02,'Your progress and coins are safe.');
+      if(this.contextLost)throw new GraphicsStartupError();
+      checkStartupContext(this.renderer);
       await task.wait(this.ensureAssets(),{timeout:45000,message:'Character files are taking too long. Check your connection and retry.'});task.check();
       if(this.disposed||task.generation!==this.startGeneration)throw canceledStart();
-      if(this.contextLost)throw new Error('Graphics are interrupted. Reload the game to reconnect.');
+      if(this.contextLost)throw new GraphicsStartupError();
+      checkStartupContext(this.renderer);
       await task.stage('Preparing your character',.36,'Reusing downloaded models and movement');
       assembled=true;
     this.setPhoneOpen(false);this.waitBreak?.dispose();this.paused=true;this.audio.pause(true);this.clearEffects();this.clearNPCs();this.weapon?.removeFromParent();this.playerGear?.dispose();this.player.dispose?.();this.scene.remove(this.player.root); const profile=profileFor(mission.save);this.playerProfile=profile;this.player = makePlayer(this.assets,profile.gender,profile); this.scene.add(this.player.root);this.playerGear=playerAccessories(this.player);this.waitBreak=new WaitBreak(this.player);
@@ -251,12 +254,12 @@ export class GameEngine {
     await task.stage('Preparing graphics',.90,'Getting the entrance, lights and characters ready');
     await prepareGameplayGraphics(this,task);
     await task.stage('Opening the hospital',.98,'Drawing your first frame');
-    this.renderScene();task.check();
+    drawFirstGameplayFrame(this);task.check();
     this.paused=document.hidden||pauseRevision!==this.pauseRevision;this.clock.getDelta();this.lastFrameAt=-Infinity;
     this.audio.settings.suppressor=!!mission.save.upgrades.suppressor;this.audio.footwearLevel=mission.save.upgrades.shoes||0;this.introPending=true;
     // Audio is optional: browser permission or a slow sound download cannot gate play.
     if(!this.paused)this.audio.start().catch(()=>{});
-    this.emitHUD();this.lastStart={milliseconds:Math.round(performance.now()-task.started),npcs:this.npcs.length,resources:{...this.renderer.info.memory},country:mission.country.id};return true;
+    this.emitHUD();this.lastStart={compatibility:!!this.compatibility,milliseconds:Math.round(performance.now()-task.started),npcs:this.npcs.length,resources:{...this.renderer.info.memory},country:mission.country.id};return true;
     }catch(error){
       if(assembled&&!this.disposed){this.retireMission();const keep=new Set([...baseline,this.player.root,...this.hospitals.map(h=>h.group)]);for(const root of [...this.scene.children])if(!keep.has(root)){root.removeFromParent();disposeObjectResources(root,{textures:true});}this.renderer.renderLists.dispose();}
       if(error?.name==='AbortError')return false;

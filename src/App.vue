@@ -21,7 +21,7 @@ import PhoneMusic from './PhoneMusic.vue';
 import HudNotices from './HudNotices.vue';
 import AssignmentBrief from './AssignmentBrief.vue';
 import InfiltrationHUD from './InfiltrationHUD.vue';
-import {yieldToBrowser} from './game/startup.js';
+import {GraphicsStartupError,interruptedStartup,markPendingStartup,yieldToBrowser} from './game/startup.js';
 import CharacterStudio from './CharacterStudio.vue';
 import {ALL_FLOORS as FLOORS,ALL_FLOOR_CODES as FLOOR_CODES,FLOOR_THEMES} from './game/layout.js';
 import {CHARACTERS,defaultAppearance,profileFor,selectCharacter,weaponInfo,hasMask} from './game/loadout.js';
@@ -54,7 +54,7 @@ const preparation=reactive({label:'Preparing your assignment',progress:0,detail:
 const isTouch=ref(touchDevice());let nativeCleanup=()=>{};
 let removeGestureGuard=()=>{};let removePageZoomRecovery=()=>{};
 let stopCameraDiagnostics=()=>{};
-let engine,appDisposed=false,debugBridge,diagnosticGetter;const feedbackTimers=new TimerScope();
+let engine,earlyStartupEngine,appDisposed=false,debugBridge,diagnosticGetter;const feedbackTimers=new TimerScope();
 const save = reactive(readSave(localStorage));if(isTouch.value&&!localStorage.getItem('ktd-northline-v1'))save.settings.quality='balanced';
 const instrumentOpen=ref(false),graphicsInterrupted=ref(false);
 function closeInstruments(){if(instrumentOpen.value){engine?.objectives?.china?.closeInstruments();instrumentOpen.value=false;}}
@@ -133,12 +133,22 @@ function startMission(){
 }
 function restartMission(){if(loading.value)return;mission.value?.finish(false,'Assignment restarted.');persist();enterHospital();}
 function startupFailure(value){
-  if(appDisposed)return;launchSerial++;loading.value=false;engine?.stop();mission.value=null;overlay.value=null;error.value=value?.message||'The hospital could not start. Please try again.';screen.value='startup-error';
+  if(appDisposed)return;earlyStartupEngine=null;markPendingStartup(false);launchSerial++;loading.value=false;engine?.stop();mission.value=null;overlay.value=null;error.value=value?.message||'The hospital could not start. Please try again.';screen.value='startup-error';
 }
-async function retryPreparation(lighter=false){if(loading.value)return;if(lighter){save.settings.quality='low';settingsChanged();}return enterHospital();}
-async function enterHospital(){
-  if(loading.value||appDisposed)return;if(!engine){startupFailure(new Error('Graphics could not initialize. Please reload the game.'));return;}
-  const serial=++launchSerial,currentEngine=engine;
+async function retryPreparation(lighter=false){
+  if(loading.value)return;
+  if(lighter){save.settings.quality='low';settingsChanged();}
+  return enterHospital(lighter);
+}
+async function enterHospital(lighter=false){
+  if(loading.value||appDisposed)return;
+  if(lighter){
+    try{replaceGameEngine(true);}catch(value){startupFailure(value);return;}
+  }
+  if(!engine){startupFailure(new Error('Graphics could not initialize. Try lighter graphics.'));return;}
+  const serial=++launchSerial;
+  let currentEngine=engine;
+  markPendingStartup(true);
   loading.value=true;screen.value='loading';overlay.value=null;error.value=null;Object.assign(preparation,{label:'Preparing your assignment',progress:0,detail:'Your assignment will open automatically.'});
   feedbackTimers.clear();portraitSerial++;shotFlash.value=false;hit.value=false;soundCaption.value=null;
   currentEngine.storyMusic=false;currentEngine.audio.start().catch(()=>{});
@@ -147,14 +157,31 @@ async function enterHospital(){
     await nextTick();await yieldToBrowser();
     if(currentEngine.startTask?.signal.aborted)await currentEngine.startPromise?.catch(()=>{});
     if(appDisposed||serial!==launchSerial)return;
-    const assignment=prepareAssignment(save);persist();const next=new Mission(save,assignment.seed,assignment.attempt);
-    mission.value=next;result.value=null;toast.value=null;announcement.value=null;assignmentPortrait.value=portrait(next.target);
-    const started=await currentEngine.start(next,save.character);
+    const assignment=prepareAssignment(save);persist();
+    let next;
+    const start=()=>{
+      next=new Mission(save,assignment.seed,assignment.attempt);
+      mission.value=next;result.value=null;toast.value=null;announcement.value=null;assignmentPortrait.value=portrait(next.target);
+      return currentEngine.start(next,save.character);
+    };
+    let started;
+    try{started=await start();}
+    catch(value){
+      if(appDisposed||serial!==launchSerial||currentEngine!==engine)return;
+      if(currentEngine.compatibility||!(value instanceof GraphicsStartupError||currentEngine.contextLost))throw value;
+      Object.assign(preparation,{label:'Reconnecting graphics',detail:'Retrying the same assignment with lighter graphics.'});
+      await nextTick();await yieldToBrowser();
+      if(appDisposed||serial!==launchSerial)return;
+      currentEngine=replaceGameEngine(true);
+      started=await start();
+    }
     if(appDisposed||serial!==launchSerial||currentEngine!==engine)return;
     if(!started)throw new Error('Preparation was interrupted. Please try again.');
+    earlyStartupEngine=currentEngine;
     markIntroSeen(save);persist();ready.value=true;screen.value='game';loading.value=false;
     if(currentEngine.paused&&!overlay.value)openOverlay('pause');
-    feedbackTimers.after('target-portrait',500,()=>{if(screen.value==='game'&&engine.mission===next){try{assignmentPortrait.value=engine.portrait(next.target,next.target.name.startsWith('Nurse')?'nurse':'doctor');}catch{}}});
+    confirmGraphicsStartup(currentEngine);
+    feedbackTimers.after('target-portrait',isTouch.value?4000:500,()=>{if(screen.value==='game'&&engine.mission===next){try{assignmentPortrait.value=engine.portrait(next.target,next.target.name.startsWith('Nurse')?'nurse':'doctor');}catch{}}});
     notification({text:next.china?'China infiltration · steal the third doctor’s identity, record the operation and escape':next.type==='evidence'?'Evidence only · find the keys, photograph three subjects, and leave without killing anyone':next.type==='rescue'?'Rescue operation · find both keys and reach the basement theatre':isTouch.value?'Find the current hospital information notice, then consult the doctor’s rota in the listed department. Tap USE to interact.':'Find the current hospital information notice, then consult the doctor’s rota in the listed department. Press E to interact.',kind:'info'});
   }catch(value){if(!appDisposed&&serial===launchSerial)startupFailure(value);}
   finally{if(!appDisposed&&serial===launchSerial)loading.value=false;}
@@ -162,11 +189,11 @@ async function enterHospital(){
 function finishEnding(){const route=nextFlight(result.value,save);if(route){beginFlight(route);return;}showResults();}
 function showResults(){engine.storyMusic=false;screen.value='results';if(result.value?.coins)engine.audio.start();else engine.audio.pause(true);}
 function missionResult(value){automaticFlight.value=false;nativeFeedback(value.success?'success':'warning');result.value=value;overlay.value=null;persist();if(value.success&&['evidence','rescue'].includes(value.type)){const profile=engine.playerProfile||profileFor(save);engine.stop();activeStory.value=value.type==='rescue'?rescueEnding(profile,value.coins,{variant:mission.value.seed%3}):evidenceEnding(profile,value.coins,{infiltration:value.infiltration});screen.value='ending';engine.storyMusic=true;engine.audio.start();}else{screen.value='results';if(value.coins)engine.audio.start();}}
-function toMenu() { cancelLiftSelection();launchSerial++;portraitSerial++;loading.value=false;error.value=null;mission.value=null;result.value=null;assignmentPortrait.value=null;automaticFlight.value=false;feedbackTimers.clear();shotFlash.value=false;hit.value=false;soundCaption.value=null;if(engine)engine.storyMusic=false;engine?.stop(); screen.value = 'menu'; overlay.value = null; announcement.value = null; toast.value = null;persist();syncCharacterPortraits(); }
+function toMenu() { earlyStartupEngine=null;markPendingStartup(false);cancelLiftSelection();launchSerial++;portraitSerial++;loading.value=false;error.value=null;mission.value=null;result.value=null;assignmentPortrait.value=null;automaticFlight.value=false;feedbackTimers.clear();shotFlash.value=false;hit.value=false;soundCaption.value=null;if(engine)engine.storyMusic=false;engine?.stop(); screen.value = 'menu'; overlay.value = null; announcement.value = null; toast.value = null;persist();syncCharacterPortraits(); }
 function buy(id) { if (purchase(save, id)) { persist();engine?.refreshLoadout(); engine?.audio.purchaseCoin(); } }
 function settingsChanged() { menuMusic.sync();persist(); engine?.applySettings(save.settings); }
 function toggleSound() { save.settings.volume = save.settings.volume ? 0 : .5; settingsChanged(); }
-function reloadGame(){persist();window.location.reload();}
+function reloadGame(){markPendingStartup(true);persist();window.location.reload();}
 function fullscreen() { if(native)return; if (!document.fullscreenElement) document.documentElement.requestFullscreen?.().catch(()=>{}); else document.exitFullscreen?.(); }
 function globalKey(e) {
   if(loading.value&&e.code==='Escape'){e.preventDefault();toMenu();return;}
@@ -175,15 +202,35 @@ function globalKey(e) {
   else if (overlay.value === 'journal' && e.code === 'KeyJ') closeOverlay();
   else if (screen.value !== 'game' && e.code === 'Escape' && overlay.value) closeOverlay();
 }
-onMounted(() => {
-  enableMenuSound();
-  try {
+function confirmGraphicsStartup(current){
+  feedbackTimers.after('startup-complete',8000,()=>{
+    if(earlyStartupEngine!==current||current.contextLost||current.runtimeFailed)return;
+    earlyStartupEngine=null;
+    markPendingStartup(false);
+  });
+}
+function updateGraphicsRecovery(interrupted){
+  graphicsInterrupted.value=interrupted;
+  feedbackTimers.cancel('startup-graphics-retry');
+  if(screen.value!=='game'||earlyStartupEngine!==engine)return;
+  const current=engine;
+  if(!interrupted){confirmGraphicsStartup(current);return;}
+  if(current.compatibility)return;
+  feedbackTimers.after('startup-graphics-retry',4000,()=>{
+    if(engine===current&&screen.value==='game'&&current.contextLost)enterHospital(true);
+  });
+}
+function replaceGameEngine(compatibility){
+    engine?.dispose();
+    engine=null;
+    ready.value=false;
+    graphicsInterrupted.value=false;
     engine = new GameEngine(viewport.value, save.settings, {
       error:value=>{assetError.value=value.message;assetStatus.value='Character download interrupted · retry when entering';},
       assets:value=>{assetStatus.value=value.label;},
       loading:value=>{if(loading.value)Object.assign(preparation,{...value,progress:Math.max(preparation.progress,value.progress)});},
       fatal:startupFailure,
-      graphics:value=>{graphicsInterrupted.value=value;},
+      graphics:updateGraphicsRecovery,
       ready:()=>{ready.value=true;assetError.value=null;syncCharacterPortraits();},
       contact:openContact,closePhone,instruments:value=>{instrumentOpen.value=value;},
       hud: state => Object.assign(hud, state),
@@ -196,10 +243,17 @@ onMounted(() => {
       shot: () => { nativeFeedback('shot');shotFlash.value = true; feedbackTimers.after('shot',95,()=>shotFlash.value=false); },
       hit: () => { hit.value = true; feedbackTimers.after('hit',260,()=>hit.value=false); },
       result:missionResult,
-    });
-    // Dev-only inspection enables browser acceptance tests without changing the shipped UI.
-    if (import.meta.env.DEV || import.meta.env.MODE==='native-test') window.__ktd = debugBridge = { get engine() { return engine; }, get mission() { return mission.value; }, get save() { return save; }, get hud() { return hud; } };
+    },{compatibility});
+    engine.presentationOnly=['travel','story','ending','loading','startup-error','results'].includes(screen.value);
+    return engine;
+}
+onMounted(() => {
+  enableMenuSound();
+  try {
+    replaceGameEngine(interruptedStartup());
   } catch (e) { error.value = `WebGL could not initialize. Try a browser with hardware acceleration enabled. ${e.message}`; }
+  // Dev-only inspection enables browser acceptance tests without changing the shipped UI.
+  if (import.meta.env.DEV || import.meta.env.MODE==='native-test') window.__ktd = debugBridge = { get engine() { return engine; }, get mission() { return mission.value; }, get save() { return save; }, get hud() { return hud; } };
   initializeNative({background:()=>{persist();engine?.resetTouch();if(screen.value==='game'&&!overlay.value)openOverlay('pause');else engine?.pause(true);},back:()=>{if(loading.value)toMenu();else if(overlay.value)closeOverlay();else if(screen.value==='game')pause();else if(screen.value==='travel')finishFlight();else if(screen.value==='results'||screen.value==='story'||screen.value==='ending')toMenu();else NativeApp.exitApp();}}).then(cleanup=>{if(appDisposed)cleanup();else nativeCleanup=cleanup;}).catch(()=>{});
   diagnosticGetter=()=>({platform,native,touch:isTouch.value,screen:screen.value,overlay:overlay.value,ready:ready.value,loading:loading.value,preparation:{...preparation},lastStart:engine?.lastStart,resources:engine?{...engine.renderer.info.memory}:null,error:error.value,position:engine?.playerPos?.toArray(),yaw:engine?.yaw,paused:engine?.paused,frame:engine?.renderer.info.render.frame,fps:engine?.performance.fps,state:engine?.mission?.state,ammo:engine?.ammo,flashlight:engine?.flashlight,clues:engine?.mission?.clues.length,controls:{...engine?.touchInput},inputEvents:{...engine?.inputEvents},coins:save.coins,upgrades:{...save.upgrades},settings:{...save.settings},audio:{state:engine?.audio.ctx?.state,samples:Object.keys(engine?.audio.samples||{}),voices:engine?.audio.dialogueBuffers.size},url:location.href});
   Object.defineProperty(window,'__northline',{configurable:true,get:diagnosticGetter});
@@ -235,7 +289,7 @@ onBeforeUnmount(() => { cancelLiftSelection();appDisposed=true;launchSerial++;po
         </div>
       </section>
       <aside class="scene-label"><span class="eyebrow">{{currentCountry.hospital.toUpperCase()}} / MAIN BUILDING</span><span class="scene-title">The night shift.</span><p>Three public floors. A locked basement.<br/>More than one kind of assignment.</p><div class="scene-meta"><span>THREE CONNECTED WINGS</span><span>G + 1 + 2 + B</span></div></aside>
-      <footer class="menu-footer"><span><Headphones :size="13"/> HEADPHONES RECOMMENDED</span><span class="menu-version">{{ready?'READY TO ENTER':assetStatus.toUpperCase()}} <span class="live-dot" :class="{loading: !ready}"></span></span><button @click="openOverlay('credits')">BUILD 03.41.0 <ArrowUpRight :size="12"/></button></footer>
+      <footer class="menu-footer"><span><Headphones :size="13"/> HEADPHONES RECOMMENDED</span><span class="menu-version">{{ready?'READY TO ENTER':assetStatus.toUpperCase()}} <span class="live-dot" :class="{loading: !ready}"></span></span><button @click="openOverlay('credits')">BUILD 03.42.0 <ArrowUpRight :size="12"/></button></footer>
     </template>
     <TravelSequence v-if="screen==='travel' && flight" :from="flight.from" :to="flight.to" :audio="engine.audio" @finish="finishFlight"/>
     <StoryIntro v-if="screen==='story' && activeStory" :key="activeStory.id" :story="activeStory" :paused="!!overlay" @finish="enterHospital" @back="toMenu" @references="openOverlay('references')"/>
@@ -282,7 +336,9 @@ onBeforeUnmount(() => { cancelLiftSelection();appDisposed=true;launchSerial++;po
       <TouchControls v-if="isTouch && !overlay && !loading && (!phoneOpen || phoneCollapsed) && !instrumentOpen" :engine="engine" :hud="hud" @map="openOverlay('map')" @journal="openOverlay('journal')" @pause="pause"/>
     </template>
     <section v-if="screen==='results' && result" class="results-screen"><div class="results-panel"><div class="eyebrow"><span class="line"></span> ASSIGNMENT {{ String(mission?.round).padStart(2,'0') }} / DEBRIEF</div><h2>{{ result.success ? 'OUT OF' : 'END OF' }}<br/><span>{{ result.success ? 'THE BUILDING.' : 'THE LINE.' }}</span></h2><p class="result-reason">{{ result.reason }}</p><div class="result-checks"><span :class="{yes: result.type==='standard'?result.targetDown:result.success}"><Check v-if="result.type==='standard'?result.targetDown:result.success" :size="15"/><X v-else :size="15"/> {{result.type==='evidence'?(result.infiltration?`${result.recordings}/3 VIDEO ANGLES`:`${result.photos}/3 PHOTOS`):result.type==='rescue'?(result.rescued?'PATIENT RESCUED':'RESCUE INCOMPLETE'):result.targetDown?'TARGET ELIMINATED':'TARGET ACTIVE'}}</span><span :class="{yes: result.escaped}"><DoorOpen :size="15"/> {{ result.escaped ? 'ESCAPED' : 'INTERCEPTED' }}</span><span><Clock :size="15"/> {{ duration(result.duration) }}</span></div><RewardCoins :key="`${result.countryId}-${save.attempts}`" :result="result" :balance="save.coins" @tick="engine?.audio.coinStack?.()" @complete="rewardComplete"/><p v-if="automaticFlight" class="auto-flight-note">Flight to {{nextFlight(result,save)?.to.name||currentCountry.name}} departing automatically…</p><div v-if="result.breakdown.length" class="reward-breakdown"><div v-for="row in result.breakdown" :key="row.label"><span>{{ row.label }}</span><b>+{{ row.coins }}</b></div></div><p v-else class="failure-reward">Rewards are earned only after a successful escape.</p><button class="primary" @click="nextMission"><span>{{ result.success ? campaignDone && save.playMode==='story'?'CAMPAIGN COMPLETE · PASSPORT':result.playMode==='freestyle'?'REPLAY FREEPLAY':'NEXT MISSION' : 'RETRY ASSIGNMENT' }}</span><ArrowRight :size="22"/></button><div class="result-actions"><button @click="openOverlay('equipment')"><Crosshair :size="16"/> Upgrade equipment</button><button @click="toMenu">Return to menu</button></div></div></section>
-    <section v-if="screen==='game'&&graphicsInterrupted" class="graphics-recovery" role="status">Reconnecting graphics…</section>
+    <section v-if="screen==='game'&&graphicsInterrupted" class="graphics-recovery">
+      <div><p role="status">Reconnecting graphics…</p><button class="secondary" @click="enterHospital(true)">Restart assignment with lighter graphics</button></div>
+    </section>
     <MissionLoading v-if="loading||screen==='startup-error'" :key="launchSerial" :stage="preparation" :error="screen==='startup-error'?error:null" :country="currentCountry.name" @cancel="toMenu" @retry="retryPreparation()" @lighter="retryPreparation(true)" @reload="reloadGame"/>
     <div v-if="overlay" class="modal-backdrop" @click.self="closeOverlay">
       <section class="modal" :class="{wide: ['map','equipment','controls','characters','references'].includes(overlay),'map-modal':overlay==='map'}" role="dialog" aria-modal="true" :aria-label="overlay">

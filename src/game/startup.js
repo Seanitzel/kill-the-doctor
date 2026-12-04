@@ -1,3 +1,24 @@
+export class GraphicsStartupError extends Error {
+  constructor(message='Graphics were interrupted during startup.',options){
+    super(message,options);
+    this.name='GraphicsStartupError';
+  }
+}
+export function checkStartupContext(renderer){
+  if(renderer?.getContext?.()?.isContextLost?.())throw new GraphicsStartupError();
+}
+
+const STARTUP_MARKER='ktd-startup-pending';
+export function interruptedStartup(){
+  try{return sessionStorage.getItem(STARTUP_MARKER)==='1';}catch{return false;}
+}
+export function markPendingStartup(pending){
+  try{
+    if(pending)sessionStorage.setItem(STARTUP_MARKER,'1');
+    else sessionStorage.removeItem(STARTUP_MARKER);
+  }catch{}
+}
+
 // One owner for a start attempt. Every wait releases its timer and abort listener.
 export function canceledStart(){const error=new Error('Assignment preparation canceled.');error.name='AbortError';return error;}
 export function waitFor(promise,{signal,timeout=30000,message='Preparation took too long. Please try again.'}={}){
@@ -31,13 +52,13 @@ export class StartTask{
 // readiness check with our own bounded, abortable poll. Keep the adapter here
 // because currentProgram is renderer-internal and must be checked on upgrades.
 export async function compileForStart(renderer,scene,camera,task,targetScene=scene){
-  task.check();const materials=renderer.compile(scene,camera,targetScene),programs=new Set(renderer.info?.programs||[]),started=performance.now();
+  task.check();checkStartupContext(renderer);const materials=renderer.compile(scene,camera,targetScene),programs=new Set(renderer.info?.programs||[]),started=performance.now();
   // Shared materials may have earlier instanced, skinned and ordinary variants.
   while(materials.size||programs.size){
     task.check();
-    if(renderer.getContext?.().isContextLost())throw new Error('Graphics were interrupted. Reload the game or try lighter graphics.');
+    checkStartupContext(renderer);
     for(const material of materials){const program=renderer.properties.get(material).currentProgram;if(!program||program.isReady())materials.delete(material);}
     for(const program of programs)if(!program.isReady||program.isReady())programs.delete(program);
-    if(materials.size||programs.size){if(performance.now()-started>15000)throw new Error('Graphics preparation took too long. Try lighter graphics.');await yieldToBrowser(task.signal);}
+    if(materials.size||programs.size){if(performance.now()-started>15000)throw new GraphicsStartupError('Graphics preparation took too long.');await yieldToBrowser(task.signal);}
   }
 }

@@ -1,7 +1,7 @@
 import * as T from "three";
 import {ALL_FLOORS} from "./layout.js";
 import {footprint} from './collision.js';
-import { mesh, sign } from "./assets.js";
+import {mesh} from "./assets.js";
 // Explicit physical landings: stairs never bypass the restricted basement gate.
 export const STAIR_UP = { x: -30, z: -17.2 },
   STAIR_DOWN = { x: -33, z: -17.2 };
@@ -63,15 +63,6 @@ export function addStairwell(group, batch, m, layout) {
   // Ordinary floor movement stops at the stair lip. The stair links move the
   // player along both flights and their landing at the correct elevations.
   if(up||down)layout.stairBarrier=footprint(-31.5,-21.62,6,7.74,1.85,0,'stairwell');
-  const label = sign(
-    "STAIRS",
-    `${up ? "↑ UP  " : ""}${down ? "↓ DOWN" : ""} · PUBLIC FLOORS`,
-    2.4,
-    0.45,
-  );
-  label.position.set(-29, 2.5, -16.7);
-  label.rotation.y = Math.PI;
-  group.add(label);
   if (up)
     layout.stairLinks.push({
       ...STAIR_UP,
@@ -89,10 +80,14 @@ export function addStairwell(group, batch, m, layout) {
       label: "Walk downstairs · " + ALL_FLOORS[floors[index-1]],
     });
 }
+export function inStairwell(layout,position){
+  return !!layout?.stairDoor&&position.x>=-34.5&&position.x<-28.5&&position.z>=-25.5&&position.z<layout.stairDoor.z;
+}
+
 export function beginStairs(e, item) {
   if (
     e.stairTravel ||
-    !e.levels[e.floor].expanded ||
+    !inStairwell(e.levels[e.floor],e.playerPos) ||
     !e.levels[e.floor].stairLinks.some(
       (s) => s.destination === item.destination,
     ) ||
@@ -100,6 +95,7 @@ export function beginStairs(e, item) {
   )
     return false;
   const run=e.touchInput?.sprint;e.keys.clear();
+  e.crouched=false;
   e.resetTouch();if(e.touchInput)e.touchInput.sprint=!!run;
   e.aiming = false;
   e.stairTravel = {
@@ -158,13 +154,14 @@ export function advanceStairs(e, dt) {
   e.player.poseStairs?.((px,pz)=>stairSurface(px,pz,s.direction));if(e.flashlight)e.player.poseTorch?.();e.playerGear?.update(e.mission?.save||{});
   if (t === 1) {
     const p = s.direction > 0 ? STAIR_DOWN : STAIR_UP;
-    e.setFloor(s.destination);
-    e.playerPos.set(p.x, 0, p.z);
+    e.stairTravel=null;
+    e.playerPos.set(p.x,0,p.z);
     e.player.root.position.copy(e.playerPos);
-    if(e.camera)e.camera.position.y-=s.direction*3.6;
-    e.stairTravel = null;
+    e.setFloor(s.destination);
+    e.yaw=0;
+    if(e.camera)e.updateCamera?.(0,true);
     syncStairFloors(e);
-    e.notify(`Floor ${e.floor} · stairs landing`);
+    e.notify(`${ALL_FLOORS[e.floor]} · open the stairwell door to enter`);
     e.emitHUD();
   }
   return true;
@@ -178,11 +175,23 @@ export function stairSurface(x,z,direction=1){
  return height-(direction<0?3.6:0);
 }
 
-// All connected public floors occupy their real relative heights while the
-// stairwell is in view. This applies before walking starts, so the destination
-// does not suddenly materialise at the final step.
+// Render the connected enclosures by themselves. Drawing complete stacked floors
+// made the first visit to the shaft an expensive GPU load on mobile devices.
 export function syncStairFloors(e){
- if(!e.hospitals||!e.levels?.[e.floor]?.expanded||e.floor===3)return;
- const ids=e.levels[e.floor].publicFloors||[0,1,2],base=ids.indexOf(e.floor),open=!!e.stairTravel||e.playerPos.x<-23&&e.playerPos.z<-10;
- e.hospitals.forEach((h,id)=>{const index=ids.indexOf(id);h.group.position.y=open&&index>=0?(index-base)*3.6:0;h.group.visible=id===e.floor||open&&index>=0;const city=h.group.getObjectByName('Russian side-window cityscape');if(city)city.visible=id===e.floor;});
+  const layout=e.levels?.[e.floor],show=e.mission&&!e.mission.result&&(e.stairTravel||inStairwell(layout,e.playerPos));
+  const ids=show?(layout.publicFloors||[0,1,2]):[],ordinal=ids.indexOf(e.floor);
+  const visible=new Map();
+  e.hospitals?.forEach((hospital,id)=>{
+    hospital.group.visible=id===e.floor;
+    const shaft=hospital.stairwell;
+    if(!shaft)return;
+    const index=ids.indexOf(id);
+    const connected=index>=0&&index!==ordinal&&!!e.scene;
+    const parent=connected?e.scene:hospital.group;
+    if(shaft.parent!==parent)parent.add(shaft);
+    const offset=connected?(index-ordinal)*3.6:0;
+    if(shaft.position.y!==offset)shaft.position.y=offset;
+    if(connected||show&&id===e.floor)visible.set(id,offset);
+  });
+  e.stairViews=visible;
 }

@@ -1,5 +1,5 @@
 import {nigerianCaption} from './country-voices.js';
-import {syncStairFloors} from './stairs.js';
+import {inStairwell,syncStairFloors} from './stairs.js';
 import {patientPages} from './hospital-announcements.js';
 import {SteadyLighting} from './steady-lighting.js';
 import {motionLighting} from './story-missions.js';
@@ -126,7 +126,7 @@ export class GameEngine {
       keydown: e => {
         if ((/INPUT|SELECT|TEXTAREA/.test(e.target.tagName)&&!(e.target.tagName==='INPUT'&&e.target.type==='range'&&e.code==='KeyF'))||e.target.isContentEditable) return;
         const k = e.code;
-        if(this.starting||this.presentationOnly||!this.mission||this.mission.result||this.paused&&k!=='Escape'&&k!=='Space')return;
+        if(this.starting||this.contextLost||this.presentationOnly||!this.mission||this.mission.result||this.paused&&k!=='Escape'&&k!=='Space')return;
         if(['Space','Enter'].includes(k)&&e.target.closest?.('button,a,[role="button"]'))return;
         if (['Space', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Tab'].includes(k)) e.preventDefault();
         if(this.instrumentView&&['KeyA','KeyB','KeyC','KeyD','KeyE','KeyF','KeyG','KeyH'].includes(k)){e.preventDefault();const tool=this.mission.china?.instruments[['KeyA','KeyB','KeyC','KeyD','KeyE','KeyF','KeyG','KeyH'].indexOf(k)];if(!e.repeat&&tool)this.objectives?.china?.chooseInstrument(tool.id);return;}
@@ -151,8 +151,32 @@ export class GameEngine {
       },
       pointerlockchange: () => this.hooks.lock?.(document.pointerLockElement === this.renderer.domElement),
       visibilitychange: () => this.handleVisibility(),
-      webglcontextlost:e=>{e.preventDefault();this.contextLost=true;this.runtimeFailed=true;const error=new Error('The graphics connection was interrupted. Try lighter graphics after it reconnects, or reload the game.');this.startTask?.cancel(error);this.audio.pause(true);if(!this.mission?.result)this.hooks.fatal?.(error);},
-      webglcontextrestored:()=>{this.contextLost=false;},
+      webglcontextlost:event=>{
+        event.preventDefault();
+        this.contextLost=true;
+        this.audio.pause(true);
+        const error=new Error('The graphics connection was interrupted.');
+        if(this.mission&&!this.starting&&!this.mission.result){
+          this.keys.clear();this.resetTouch();
+          this.aiming=false;this.dragging=false;
+          this.hooks.graphics?.(true);
+          this.hooks.notify?.({text:'Graphics interrupted · reconnecting…',kind:'warning'});
+        }else{
+          this.startTask?.cancel(error);
+          if(!this.mission?.result){this.runtimeFailed=true;this.hooks.fatal?.(error);}
+        }
+      },
+      webglcontextrestored:()=>{
+        this.contextLost=false;
+        this.lastFrameAt=-Infinity;
+        this.clock?.getDelta();
+        this.hooks.graphics?.(false);
+        if(this.mission&&!this.mission.result&&!this.runtimeFailed){
+          this.syncViewport();
+          this.audio.pause(this.paused||document.hidden);
+          this.notify('Graphics reconnected.');
+        }
+      },
       mousedown: e => {
         if (this.paused || (this.phoneOpen&&!this.phoneCollapsed) || this.instrumentView || !this.mission || this.mobile) return;
         if (e.button === 2) { this.setAiming(true); this.dragging = true; }
@@ -203,11 +227,16 @@ export class GameEngine {
     this.setPhoneOpen(false);this.waitBreak?.dispose();this.paused=true;this.audio.pause(true);this.clearEffects();this.clearNPCs();this.weapon?.removeFromParent();this.playerGear?.dispose();this.player.dispose?.();this.scene.remove(this.player.root); const profile=profileFor(mission.save);this.playerProfile=profile;this.player = makePlayer(this.assets,profile.gender,profile); this.scene.add(this.player.root);this.playerGear=playerAccessories(this.player);this.waitBreak=new WaitBreak(this.player);
     this.player.root.add(this.weapon); this.weapon.position.set(.33, 1.23, .15);
     this.mission = mission;await this.prepareCountryForStart(mission.country,task);this.steadyLighting?.install(this.player.root);if(this.hospitals[0].group.userData.evening)this.hospitals[0].group.userData.evening.began=this.time;for(const entrance of this.hospitals[0].entrances){entrance.open=false;updateEntrance(entrance,false,10);}this.cameraZoom=1; this.playerPos.set(0, 0, 30); this.yaw = Math.PI; this.pitch = -.06;this.player.root.position.copy(this.playerPos);
+    this.stairTravel=null;
     this.setFloor(0); this.paused = true; this.aiming = false;this.weaponDrawn=false;this.weaponSlots={};this.setWeapon(mission.save.loadout?.weapon||'pistol',true); this.keys.clear(); this.crouched = false;this.crouchWeight=0;
-    const info=weaponInfo(mission.save);this.ammo=info.capacity;this.reserve=info.reserve;this.reloading=0;this.shotCooldown=0;this.maxStamina=100+(mission.save.upgrades.vitals||0)*25;this.stamina=this.maxStamina;this.sprintExhausted=false;this.sprintReleased=true;this.playerSpeed=0;this.impairment=0;this.playerCollapse=null;this.itchUntil=0;this.stairTravel=null;this.antidoteProtectionUntil=0;this.blackout=0;this.flashlight=false;
+    const info=weaponInfo(mission.save);this.ammo=info.capacity;this.reserve=info.reserve;this.reloading=0;this.shotCooldown=0;this.maxStamina=100+(mission.save.upgrades.vitals||0)*25;this.stamina=this.maxStamina;this.sprintExhausted=false;this.sprintReleased=true;this.playerSpeed=0;this.impairment=0;this.playerCollapse=null;this.itchUntil=0;this.antidoteProtectionUntil=0;this.blackout=0;this.flashlight=false;
     this.nextMirrorTrim=0;this.nextBlackout = 150 + mission.random() * 90; this.nextPA = 85 + mission.random()*35;this.paPageIndex=0; this.coughCooldown = 3; this.impairmentTotal=0; this.exposureSource=null; this.policeSpawned = false; this.captureTime = 0;
     this.guidanceSeen=new Set();this.visited = new Set();this.crowdIndex=null; this.npcClock = 0;
-    for(const layout of this.levels)for(const d of layout.doors){d.open=d.id.endsWith('-back')&&layout.rooms.find(r=>r.id===d.room)?.kind!=='lab';d.angle=d.open?d.openAngle:0;d.pivot.rotation.y=d.angle;}
+    for(const layout of this.levels){
+      for(const d of layout.doors){d.open=d.id.endsWith('-back')&&layout.rooms.find(r=>r.id===d.room)?.kind!=='lab';d.angle=d.open?d.openAngle:0;d.pivot.rotation.y=d.angle;}
+      const door=layout.stairDoor;
+      if(door){door.open=false;door.manualClosed=false;door.closeAt=0;door.angle=0;door.pivot.rotation.y=0;}
+    }
     let count=0;for(const _ of this.spawnNPCBatches()){await task.stage('Preparing hospital staff',.46+Math.min(.13,++count*.006),'Arranging this assignment’s doctors and patients');}
     this.life=new HospitalLife(this,{deferSetup:true});count=0;for(const _ of this.life.setupBatches()){await task.stage('Preparing hospital life',.60+Math.min(.17,++count*.006),'Setting up consultations, visitors and wards');}
     await task.stage('Preparing objectives',.79,'Setting up evidence and mission interactions');
@@ -253,7 +282,7 @@ export class GameEngine {
   prepareCountry(country){for(const _ of this.countryBatches(country)){} }
 
   setFloor(floor) {
-    this.floor = floor;trimMirrorMemory(this.hospitals,floor,this.playerPos); this.antidotes?.update(); this.hospitals.forEach((h, i) => {h.group.position.y=0;h.group.visible = i === floor;});
+    this.floor = floor;trimMirrorMemory(this.hospitals,floor,this.playerPos); this.antidotes?.update(); syncStairFloors(this);
     this.npcs.forEach(n => n.visual.root.visible = !n.hiddenDormant&&n.floor === floor && !n.evacuated);
     this.flash.shadow.needsUpdate = true;
   }
@@ -265,7 +294,7 @@ export class GameEngine {
   toggleSmokeBreak(){if(!this.phoneOpen||!isOutsideHospital(this.floor,this.playerPos))return false;this.smoking=!this.smoking;return true;}
   pause(value,{preserveRun=false}={}) { if(this.disposed)return;this.pauseRevision++;this.paused = value;this.lastFrameAt=-Infinity;this.clock.getDelta(); if(value&&preserveRun)this.liftRunState=!!this.touchInput.sprint;const run=preserveRun?(this.liftRunState??this.touchInput.sprint):false;this.keys.clear(); this.resetTouch();this.touchInput.sprint=!!run; this.aiming = false; this.audio.pause(value);if(!value)this.liftRunState=null; if(value){this.objectives?.china?.recorder.end(false);if(this.mission?.china)this.mission.china.progress=0;document.exitPointerLock?.();} }
   stop() { this.startGeneration++;this.startTask?.cancel();this.retireMission(); }
-  retireMission() { this.liftRunState=null;this.setPhoneOpen(false);updateNightSky(this.hospitals?.[0]?.group,false,this.time);updateEveningWeather(this.hospitals?.[0]?.group,false,this.time);this.scene.background?.set?.('#182c3b');if(this.scene.fog&&this.scene.background?.isColor)this.scene.fog.color.copy(this.scene.background);this.pause(true);this.clearEffects(); this.weaponDrawn=false; this.player.root.visible = false; this.clearNPCs();this.mission=null;this.systems=null; this.flashlight = false; this.blackout = 0; this.setFloor(0);this.renderer.renderLists.dispose(); }
+  retireMission() { this.stairTravel=null;this.liftRunState=null;this.setPhoneOpen(false);updateNightSky(this.hospitals?.[0]?.group,false,this.time);updateEveningWeather(this.hospitals?.[0]?.group,false,this.time);this.scene.background?.set?.('#182c3b');if(this.scene.fog&&this.scene.background?.isColor)this.scene.fog.color.copy(this.scene.background);this.pause(true);this.clearEffects(); this.weaponDrawn=false; this.player.root.visible = false; this.clearNPCs();this.mission=null;this.systems=null; this.flashlight = false; this.blackout = 0; this.setFloor(0);this.renderer.renderLists.dispose(); }
   clearNPCs() { this.crowdIndex=null;this.cover?.dispose();this.cover=null;this.combat?.dispose();this.combat=null;this.playerInjury=null; this.escapeThreats?.dispose();this.escapeThreats=null;this.targetThreat=null;this.securityResponse?.dispose();this.securityResponse=null; this.arrivals?.dispose();this.arrivals=null; for(const level of this.levels||[])for(const door of level.doors){delete door.traffic;delete door.manualClosed;}this.cameraObstacleCache=null;this.patientDetails?.dispose();this.patientDetails=null;this.extras?.dispose();this.extras=null;this.covert?.dispose();this.covert=null;this.antidotes?.dispose();this.antidotes=null;this.objectives?.dispose();this.objectives=null;this.visitors?.dispose();this.visitors=null;this.incidents?.dispose();this.incidents=null;this.life?.dispose(); this.life=null; for (const n of this.npcs) {n.visual.root.removeFromParent();if(n.visual.dispose)n.visual.dispose();else disposeObjectResources(n.visual.root);} this.npcs = []; }
   clearEffects(){for(const effect of this.effects){effect.mesh.removeFromParent();disposeObjectResources(effect.mesh);}this.effects.length=0;}
   handleVisibility(){
@@ -340,9 +369,11 @@ export class GameEngine {
   updateSeating(dt){const motion=this.seatMotion,p=motion.update(dt),seat=this.playerSeated;this.playerPos.set(p.x,0,p.z);this.player.root.position.set(p.x,p.y,p.z);this.player.root.rotation.y+=Math.atan2(Math.sin(seat.rotation-this.player.root.rotation.y),Math.cos(seat.rotation-this.player.root.rotation.y))*Math.min(1,dt*9);this.player.animate?.(this.time,0,dt);this.player.poseActivity?.('rest',this.time);this.player.poseSeated?.(p.weight,p.lean);this.playerGear?.update(this.mission.save);this.playerSpeed=0;if(motion.done&&!motion.target){this.playerSeated=null;this.seatMotion=null;this.playerPos.copy(this.seatExit);this.player.root.position.copy(this.playerPos);}}
 
   nearestInteractable() {
+    if(this.stairTravel)return null;
     let best = null, score = Infinity;
     const extras=[...(this.escapeThreats?.interactions()||[]),...(this.extras?.interactions()||[]),...this.seatInteractions()];
     for (const i of [...extras.filter(i=>i.type==='extra-help'),...this.hospitals[this.floor].interactables,...(this.objectives?.interactions()||[]),...(this.antidotes?.interactions()||[]),...(this.covert?.interactions()||[]),...extras.filter(i=>i.type!=='extra-help')]) {
+      if(i.type==='stairs'&&!inStairwell(this.levels[this.floor],this.playerPos))continue;
       const candidate=interactionScore(this.playerPos,this.yaw,i);
       if(candidate<score&&this.interactionVisible(i)){best=i;score=candidate;}
     }
@@ -362,7 +393,7 @@ export class GameEngine {
     });
   }
   interact() {
-    if(this.paused)return;const china=this.objectives?.china;if(china?.poisonAction||china?.mixingApproach){china.interact({type:'china-poison'});this.emitHUD();return;}
+    if(this.paused||this.contextLost)return;const china=this.objectives?.china;if(china?.poisonAction||china?.mixingApproach){china.interact({type:'china-poison'});this.emitHUD();return;}
     const i = this.nearestInteractable(); if (!i) return;
     if(i.type==='stairs'){beginStairs(this,i);return;}
     if(i.type==='threat-search'){this.escapeThreats?.interact(i);return;}
@@ -375,6 +406,12 @@ export class GameEngine {
     if(i.type==='triage'){this.notify('Triage · emergency assessment near the entrance. Records is the separate administration office shown on the map.');return;}
     if(i.type==='antidote'){this.antidotes?.use(i);return;}
     if (i.type === 'door') {
+      if(i.door.stairwell){
+        if(!i.door.open&&Math.abs(i.door.angle)<.025)i.door.openAngle=this.playerPos.z>i.door.z?Math.PI/2:-Math.PI/2;
+        this.requestDoor(i.door,!i.door.open);
+        this.emitHUD();
+        return;
+      }
       if((this.objectives?.china?.handleDoor(i.door)||this.covert?.advanced?.handleDoor(i.door))){this.emitHUD();return;}
       if(this.mission.china&&this.floor===3){if(!this.mission.china.ready){this.notify('Basement requires the locked office, stolen ID, covert camera and complete uniform.','warning');return;}i.door.locked=false;}
       if(i.door.locked&&i.door.keyId==='office-monitored'){this.notify('The doctor is monitoring this office. Wait for their scheduled absence.','guidance');return;}
@@ -651,9 +688,17 @@ export class GameEngine {
       cache.obstacles.push({minX:-100,maxX:100,minZ:-100,maxZ:100,minY:3.62,maxY:3.8},{minX:-100,maxX:100,minZ:-100,maxZ:100,minY:-.2,maxY:0});this.cameraObstacleCache=cache;
     }
     for(const {collider,index} of cache.dynamic){if(collider.object?.pivot)Object.assign(cache.obstacles[index],obstacleBounds(collider));else cache.obstacles[index]=obstacleBounds(collider);}
-    if(this.levels?.[this.floor]?.expanded&&(this.stairTravel||this.playerPos.x<-23&&this.playerPos.z<-10)){
-      if(!cache.connectedStairs){cache.connectedStairs=[];const ids=this.levels[this.floor].publicFloors||[0,1,2],base=ids.indexOf(this.floor);for(const id of ids){const offset=(ids.indexOf(id)-base)*3.6,structures=id===this.floor?[]:this.hospitals[id].colliders.filter(c=>!c.object&&['wall','window','window-frame'].includes(c.type));for(const c of [...structures,...(this.levels[id].stairCameraBounds||[])]){const b=obstacleBounds(c);cache.connectedStairs.push({...b,minY:(b.minY??0)+offset,maxY:(b.maxY??3.6)+offset});}}}
-      return cache.obstacles.concat(cache.connectedStairs);
+    if(this.stairViews?.size){
+      const connected=[];
+      for(const [id,offset] of this.stairViews){
+        const hospital=this.hospitals[id],layout=this.levels[id];
+        const walls=id===this.floor?[]:hospital.stairColliders;
+        for(const collider of [...walls,...(layout.stairCameraBounds||[])]){
+          const b=obstacleBounds(collider);
+          connected.push({...b,minY:(b.minY??0)+offset,maxY:(b.maxY??3.6)+offset});
+        }
+      }
+      return cache.obstacles.slice(0,-2).concat(connected);
     }
     return cache.obstacles;
   }
@@ -792,7 +837,11 @@ export class GameEngine {
     this.npcs.push({id:'police',role:'police',person,name:'Police response',floor:0,pos:visual.root.position,visual,path:[],cursor:0,wait:0,dead:false,speed:2.6});visual.root.visible=this.floor===0;this.policeSpawned=true;this.say('Police response team entering the west wing. All exits will be secured shortly.','SECURITY RESPONSE');return true;
   }
 
-  requestDoor(d,open){d.open=open;d.manualClosed=!open;this.audio.sound('door');}
+  requestDoor(d,open){
+    d.open=open;d.manualClosed=!open;
+    if(d.stairwell)d.closeAt=open?this.mission.elapsed+4:0;
+    this.audio.sound('door');
+  }
   doorCanSwingTo(d,angle,floor=this.floor){
     const start=d.angle??0,steps=Math.max(1,Math.ceil(Math.abs(angle-start)/.06));
     for(let step=1;step<=steps;step++){
@@ -831,7 +880,19 @@ export class GameEngine {
     if (this.mission.state === 'escape' && (!this.mission.china||this.mission.policeAlert) && this.mission.timer < 45 && !this.policeSpawned) this.spawnPolice();
     if (this.reloading > 0) { this.reloading -= dt; if (this.reloading <= 0) { const refill = Math.min(weaponInfo(this.mission.save,this.weaponKind).capacity-this.ammo,this.reserve); this.ammo += refill; this.reserve -= refill; this.reloading = 0; } }
     this.shotCooldown = Math.max(0, this.shotCooldown - dt); this.muzzle.intensity = Math.max(0, this.muzzle.intensity - dt * 100);
-    for(const level of this.levels)for(const d of level.doors){const angle=d.angle+THREE.MathUtils.clamp((d.open?d.openAngle:0)-d.angle,-1.4*dt,1.4*dt);if(angle!==d.angle&&this.doorCanSwingTo(d,angle,level.floor))d.angle=angle;d.pivot.rotation.y=d.angle;}
+    for(const level of this.levels){
+      for(const door of level.doors)this.updateDoor(door,dt,level.floor);
+      const door=level.stairDoor;
+      if(!door)continue;
+      const nearPlayer=level.floor===this.floor&&distance(this.playerPos,door)<2.2;
+      if(door.open&&door.closeAt<=this.mission.elapsed&&!nearPlayer)door.open=false;
+      this.updateDoor(door,dt,level.floor);
+    }
+  }
+  updateDoor(door,dt,floor){
+    const angle=door.angle+clamp((door.open?door.openAngle:0)-door.angle,-1.4*dt,1.4*dt);
+    if(angle!==door.angle&&this.doorCanSwingTo(door,angle,floor))door.angle=angle;
+    door.pivot.rotation.y=door.angle;
   }
   updateLights() {
     const dark = this.blackout > 0, emergency = this.mission?.state === 'escape'&&(!this.mission.china||this.mission.policeAlert);

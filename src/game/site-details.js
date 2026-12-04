@@ -1,3 +1,4 @@
+import {addAmericanLandscape} from './landscape.js';
 import {farHallGlass} from './wall-surfaces.js';
 import {world,TILE,tileAt,key,floorOrdinal} from './layout.js';
 import {addEveningWeather} from './evening-weather.js';
@@ -54,6 +55,7 @@ export function addNightStreet(group,batch,m,site,layout={}){
  batch.collider?.(x,lampZ,.18,.18,4.8,0,'streetlamp');
  const light=new T.PointLight('#ffd06c',22,17,2);light.position.set(x,4.4,lampZ+1.1);light.name='Warm yellow streetlamp';group.add(light);
  }
+ if(site?.id==='america')addAmericanLandscape(group,batch);
  // Distant unlit facades remain cheap instanced silhouettes.
  for(let i=0;i<8;i++){const x=-25+i*8,height=5+(i%3)*2;batch.box(asphalt,x,height/2,64,6,height,3);for(let j=0;j<3;j++)batch.box(yellow,x-1.5+j*1.3,2.8,62.45,.30,.50,.035);}
  const label=sign('MAIN ENTRANCE / EXIT','AUTOMATIC DOORS',4.2,styled?.35:.58,{background:'#203b46',...(styled?{fontSize:54,subFontSize:31}:{})});label.name='Automatic entrance and exit header';label.position.set(1.5,styled?3.11:3.28,story?frontZ+depth/2+.025:34.35);label.rotation.y=story?0:Math.PI;group.add(label);if(story){const inside=sign('MAIN ENTRANCE / EXIT','AUTOMATIC DOORS',4.2,.58,{background:'#203b46'});inside.name='Entrance header · inside';inside.position.set(1.5,3.28,34.32);inside.rotation.y=Math.PI;group.add(inside);}

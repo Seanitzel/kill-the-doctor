@@ -50,4 +50,34 @@ test('only tactical security/hidden searches extend outages and guidance never s
  const e=hospitalSim('france');try{e.say=()=>{};e.triggerBlackout(5);assert.equal(e.blackout,5);e.mission.state='escape';const guard=e.spawnNPC({name:'Guard'},'security',0,{x:0,z:20},null,'guard');e.triggerBlackout(5);assert.equal(e.blackout,15);guard.dead=true;e.triggerBlackout(5);assert.equal(e.blackout,5);const hidden=e.spawnNPC({name:'Offender'},'doctor',0,{x:0,z:18},null,'hidden');hidden.wasHidden=true;e.triggerBlackout(5);assert.equal(e.blackout,15);}finally{disposeSim(e);}
 });
 
-test('a graphics reset preserves a completed debrief while active assignments retain recovery UI',()=>{const oldWindow=globalThis.window,oldDocument=globalThis.document,target={addEventListener(){}};globalThis.window=target;globalThis.document=target;try{const e=Object.create(GameEngine.prototype);let failures=0,paused=0;Object.assign(e,{renderer:{domElement:target},keys:new Set(),mission:{result:{success:false}},audio:{pause(){paused++;}},hooks:{fatal(){failures++;}}});e.bindEvents();e.handlers.webglcontextlost({preventDefault(){}});assert.equal(failures,0);assert.equal(e.contextLost,true);assert.equal(paused,1);e.mission.result=null;e.handlers.webglcontextlost({preventDefault(){}});assert.equal(failures,1);}finally{globalThis.window=oldWindow;globalThis.document=oldDocument;}});
+test('a graphics reset preserves the debrief and resumes the same active stair trip',()=>{
+ const oldWindow=globalThis.window,oldDocument=globalThis.document,target={addEventListener(){},hidden:false};
+ globalThis.window=target;globalThis.document=target;
+ try{
+  const e=Object.create(GameEngine.prototype),signals=[],pauses=[];
+  const mission={result:{success:false}},trip={destination:1,age:3.15};
+  let failures=0,viewportUpdates=0;
+  Object.assign(e,{
+   renderer:{domElement:target},keys:new Set(['KeyW']),mission,stairTravel:trip,
+   audio:{pause(value){pauses.push(value);}},syncViewport(){viewportUpdates++;},
+   hooks:{fatal(){failures++;},graphics(value){signals.push(value);}},
+  });
+  e.bindEvents();
+  e.handlers.webglcontextlost({preventDefault(){}});
+  assert.equal(e.contextLost,true);
+  assert.deepEqual(pauses,[true]);
+  assert.deepEqual(signals,[]);
+  mission.result=null;
+  e.handlers.webglcontextlost({preventDefault(){}});
+  assert.equal(e.keys.size,0);
+  assert.deepEqual(signals,[true]);
+  e.handlers.webglcontextrestored();
+  assert.equal(e.contextLost,false);
+  assert.equal(failures,0);
+  assert.equal(viewportUpdates,1);
+  assert.equal(e.mission,mission);
+  assert.equal(e.stairTravel,trip);
+  assert.deepEqual(signals,[true,false]);
+  assert.deepEqual(pauses,[true,true,false]);
+ }finally{globalThis.window=oldWindow;globalThis.document=oldDocument;}
+});

@@ -24,7 +24,7 @@ import InfiltrationHUD from './InfiltrationHUD.vue';
 import {yieldToBrowser} from './game/startup.js';
 import CharacterStudio from './CharacterStudio.vue';
 import {ALL_FLOORS as FLOORS,ALL_FLOOR_CODES as FLOOR_CODES,FLOOR_THEMES} from './game/layout.js';
-import {CHARACTERS,defaultAppearance,profileFor,selectCharacter,weaponInfo,hasMask,PREMIUM_OUTFITS} from './game/loadout.js';
+import {CHARACTERS,defaultAppearance,profileFor,selectCharacter,weaponInfo,hasMask} from './game/loadout.js';
 import {STORY_SOURCES,STORY_NOTICE} from './game/stories.js';
 import {prepareAssignment,markIntroSeen,selectAssignmentType} from './game/assignment.js';
 import {assignmentType,TYPE_LABELS,ASSIGNMENT_TYPES} from './game/assignment-types.js';
@@ -56,7 +56,7 @@ let removeGestureGuard=()=>{};let removePageZoomRecovery=()=>{};
 let stopCameraDiagnostics=()=>{};
 let engine,appDisposed=false,debugBridge,diagnosticGetter;const feedbackTimers=new TimerScope();
 const save = reactive(readSave(localStorage));if(isTouch.value&&!localStorage.getItem('ktd-northline-v1'))save.settings.quality='balanced';
-const instrumentOpen=ref(false);
+const instrumentOpen=ref(false),graphicsInterrupted=ref(false);
 function closeInstruments(){if(instrumentOpen.value){engine?.objectives?.china?.closeInstruments();instrumentOpen.value=false;}}
 const phoneOpen=ref(false),phoneCollapsed=ref(false);
 function closePhone(){if(!phoneOpen.value&&!engine?.phoneOpen)return;phoneOpen.value=false;phoneCollapsed.value=false;engine?.setPhoneOpen(false);}
@@ -87,7 +87,7 @@ function syncCharacterPortraits(){
   CHARACTERS.forEach((c,i)=>feedbackTimers.after('portrait-'+c.id,100+i*150,()=>{
     if(appDisposed||serial!==portraitSerial||loading.value)return;
     const profile=menuProfile(c.id);
-    try{characterPortraits[c.id]=engine.portrait(profile,'civilian',{upperBody:PREMIUM_OUTFITS.some(outfit=>outfit.id===profile.outfit)});}catch{characterPortraits[c.id]=portrait(profile);}
+    try{characterPortraits[c.id]=engine.portrait(profile,'civilian',{matchDefaultOutfit:true});}catch{characterPortraits[c.id]=portrait(profile);}
   }));
 }
 const character=computed(()=>profileFor(save).name);const activeStory=ref(null);
@@ -183,6 +183,7 @@ onMounted(() => {
       assets:value=>{assetStatus.value=value.label;},
       loading:value=>{if(loading.value)Object.assign(preparation,{...value,progress:Math.max(preparation.progress,value.progress)});},
       fatal:startupFailure,
+      graphics:value=>{graphicsInterrupted.value=value;},
       ready:()=>{ready.value=true;assetError.value=null;syncCharacterPortraits();},
       contact:openContact,closePhone,instruments:value=>{instrumentOpen.value=value;},
       hud: state => Object.assign(hud, state),
@@ -234,7 +235,7 @@ onBeforeUnmount(() => { cancelLiftSelection();appDisposed=true;launchSerial++;po
         </div>
       </section>
       <aside class="scene-label"><span class="eyebrow">{{currentCountry.hospital.toUpperCase()}} / MAIN BUILDING</span><span class="scene-title">The night shift.</span><p>Three public floors. A locked basement.<br/>More than one kind of assignment.</p><div class="scene-meta"><span>THREE CONNECTED WINGS</span><span>G + 1 + 2 + B</span></div></aside>
-      <footer class="menu-footer"><span><Headphones :size="13"/> HEADPHONES RECOMMENDED</span><span class="menu-version">{{ready?'READY TO ENTER':assetStatus.toUpperCase()}} <span class="live-dot" :class="{loading: !ready}"></span></span><button @click="openOverlay('credits')">BUILD 03.40.0 <ArrowUpRight :size="12"/></button></footer>
+      <footer class="menu-footer"><span><Headphones :size="13"/> HEADPHONES RECOMMENDED</span><span class="menu-version">{{ready?'READY TO ENTER':assetStatus.toUpperCase()}} <span class="live-dot" :class="{loading: !ready}"></span></span><button @click="openOverlay('credits')">BUILD 03.41.0 <ArrowUpRight :size="12"/></button></footer>
     </template>
     <TravelSequence v-if="screen==='travel' && flight" :from="flight.from" :to="flight.to" :audio="engine.audio" @finish="finishFlight"/>
     <StoryIntro v-if="screen==='story' && activeStory" :key="activeStory.id" :story="activeStory" :paused="!!overlay" @finish="enterHospital" @back="toMenu" @references="openOverlay('references')"/>
@@ -281,6 +282,7 @@ onBeforeUnmount(() => { cancelLiftSelection();appDisposed=true;launchSerial++;po
       <TouchControls v-if="isTouch && !overlay && !loading && (!phoneOpen || phoneCollapsed) && !instrumentOpen" :engine="engine" :hud="hud" @map="openOverlay('map')" @journal="openOverlay('journal')" @pause="pause"/>
     </template>
     <section v-if="screen==='results' && result" class="results-screen"><div class="results-panel"><div class="eyebrow"><span class="line"></span> ASSIGNMENT {{ String(mission?.round).padStart(2,'0') }} / DEBRIEF</div><h2>{{ result.success ? 'OUT OF' : 'END OF' }}<br/><span>{{ result.success ? 'THE BUILDING.' : 'THE LINE.' }}</span></h2><p class="result-reason">{{ result.reason }}</p><div class="result-checks"><span :class="{yes: result.type==='standard'?result.targetDown:result.success}"><Check v-if="result.type==='standard'?result.targetDown:result.success" :size="15"/><X v-else :size="15"/> {{result.type==='evidence'?(result.infiltration?`${result.recordings}/3 VIDEO ANGLES`:`${result.photos}/3 PHOTOS`):result.type==='rescue'?(result.rescued?'PATIENT RESCUED':'RESCUE INCOMPLETE'):result.targetDown?'TARGET ELIMINATED':'TARGET ACTIVE'}}</span><span :class="{yes: result.escaped}"><DoorOpen :size="15"/> {{ result.escaped ? 'ESCAPED' : 'INTERCEPTED' }}</span><span><Clock :size="15"/> {{ duration(result.duration) }}</span></div><RewardCoins :key="`${result.countryId}-${save.attempts}`" :result="result" :balance="save.coins" @tick="engine?.audio.coinStack?.()" @complete="rewardComplete"/><p v-if="automaticFlight" class="auto-flight-note">Flight to {{nextFlight(result,save)?.to.name||currentCountry.name}} departing automatically…</p><div v-if="result.breakdown.length" class="reward-breakdown"><div v-for="row in result.breakdown" :key="row.label"><span>{{ row.label }}</span><b>+{{ row.coins }}</b></div></div><p v-else class="failure-reward">Rewards are earned only after a successful escape.</p><button class="primary" @click="nextMission"><span>{{ result.success ? campaignDone && save.playMode==='story'?'CAMPAIGN COMPLETE · PASSPORT':result.playMode==='freestyle'?'REPLAY FREEPLAY':'NEXT MISSION' : 'RETRY ASSIGNMENT' }}</span><ArrowRight :size="22"/></button><div class="result-actions"><button @click="openOverlay('equipment')"><Crosshair :size="16"/> Upgrade equipment</button><button @click="toMenu">Return to menu</button></div></div></section>
+    <section v-if="screen==='game'&&graphicsInterrupted" class="graphics-recovery" role="status">Reconnecting graphics…</section>
     <MissionLoading v-if="loading||screen==='startup-error'" :key="launchSerial" :stage="preparation" :error="screen==='startup-error'?error:null" :country="currentCountry.name" @cancel="toMenu" @retry="retryPreparation()" @lighter="retryPreparation(true)" @reload="reloadGame"/>
     <div v-if="overlay" class="modal-backdrop" @click.self="closeOverlay">
       <section class="modal" :class="{wide: ['map','equipment','controls','characters','references'].includes(overlay),'map-modal':overlay==='map'}" role="dialog" aria-modal="true" :aria-label="overlay">

@@ -410,14 +410,15 @@ export function portraitCamera(subject,options={}){
     if(options.fullBody||headPart)bounds.union(new THREE.Box3().setFromObject(object,true));
   });
   if(bounds.isEmpty())bounds.set(new THREE.Vector3(-.2,options.fullBody?0:1.48,-.18),new THREE.Vector3(.2,1.88,.18));
-  if(!options.fullBody&&subject.head){const joint=subject.head.getWorldPosition(new THREE.Vector3());bounds.min.y=options.upperBody?joint.y-.49:Math.max(bounds.min.y,joint.y-.09);}
+  if(!options.fullBody&&subject.head){const joint=subject.head.getWorldPosition(new THREE.Vector3());bounds.min.y=Math.max(bounds.min.y,joint.y-.09);}
   const center=bounds.getCenter(new THREE.Vector3()),size=bounds.getSize(new THREE.Vector3()),side=options.view==='side',half=Math.max(size.y,side?size.z:size.x)/2;
   const camera=new THREE.PerspectiveCamera(30,1,.01,12),depth=side?size.x:size.z;
   const distance=half*(options.fullBody?1.14:1.28)/Math.tan(Math.PI/12)+depth/2;
   camera.position.copy(center);if(side)camera.position.x+=distance;else camera.position.z+=(options.view==='back'?-1:1)*distance;camera.userData.portraitTarget=center.toArray();camera.lookAt(center);camera.updateMatrixWorld(true);return camera;
 }
 export function renderPortrait(renderer,assets,person,role='doctor',options={}) {
-  const subject=makePlayer(assets,person.gender||'male',person,role);
+  const gender=person.gender||'male',subject=makePlayer(assets,gender,person,role);
+  let reference=null;
   const previous={target:renderer.getRenderTarget(),viewport:renderer.getViewport(new THREE.Vector4()),scissor:renderer.getScissor(new THREE.Vector4()),scissorTest:renderer.getScissorTest(),xr:renderer.xr?.enabled};
   try {
     subject.animate(0,0,.35);
@@ -425,7 +426,11 @@ export function renderPortrait(renderer,assets,person,role='doctor',options={}) 
     scene.add(new THREE.HemisphereLight('#e5f3ff','#6b7a89',2.5));
     const key=new THREE.DirectionalLight('#fff4e7',3);key.position.set(2,3,4);scene.add(key);
     const fill=new THREE.DirectionalLight('#b8dcfa',1.5);fill.position.set(-3,2,2);scene.add(fill);
-    const camera=portraitCamera(subject,options);
+    if(options.matchDefaultOutfit&&PREMIUM_OUTFITS.some(outfit=>outfit.id===person.outfit)){
+      reference=makePlayer(assets,gender,{...person,outfit:gender==='male'?'suit':'casual'},role);
+      reference.animate(0,0,.35);
+    }
+    const camera=portraitCamera(reference||subject,options);
     const buffer=portraitBuffer(renderer);if(renderer.xr)renderer.xr.enabled=false;
     // Render-target viewport is in physical pixels. setViewport() multiplies by
     // device pixel ratio and used to crop portraits on Retina laptops.
@@ -436,6 +441,7 @@ export function renderPortrait(renderer,assets,person,role='doctor',options={}) 
     ctx.putImageData(image,0,0);return buffer.canvas.toDataURL('image/png');
   } finally {
     renderer.setRenderTarget(previous.target);renderer.setViewport(previous.viewport);renderer.setScissor(previous.scissor);renderer.setScissorTest(previous.scissorTest);if(renderer.xr)renderer.xr.enabled=previous.xr;
+    reference?.dispose();
     subject.dispose();
   }
 }

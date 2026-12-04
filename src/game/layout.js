@@ -49,7 +49,7 @@ export function makeLayout(floor = 0, siteIndex = 0, expanded = false, rescue = 
   fill(8, 20, 7, 3); // entrance atrium
   if(floor===0)fill(11,23,2,2); // exterior forecourt beyond the real exit doors
   }
-  if(expanded&&floor!==3){fill(0,3,2,3);if(floor===0)fill(4,0,2,3);}
+  if(expanded&&floor!==3){fill(0,3,2,3,'stairwell');fill(0,6,2,1);if(floor===0)fill(4,0,2,3);}
   fill(11,2,1,1); // Recessed walk-in lift cabin behind the north corridor.
   const specs=floor===3?(rescue?[[7,7,7,6],[3,7,3,6],[15,7,4,6],[7,15,7,4],[3,15,3,4],[15,15,4,4]]:[[7,7,7,6]]):[...roomSpecs,[4,20,3,3]];
   const rooms = specs.map(([x, z, w, h], i) => {
@@ -71,7 +71,11 @@ export function makeLayout(floor = 0, siteIndex = 0, expanded = false, rescue = 
     const outZ = backZ + (floor!==3&&room.z < 10 ? -1 : 1);
     doors.push({ id: `${room.id}-back`, a: key(x, backZ), b: key(x, outZ), room: room.id, floor, x: world(x, backZ).x, z: (world(x, backZ).z + world(x, outZ).z) / 2, axis: 'x', open: room.kind!=='lab', locked: false });
   }
+  const stairDoor=expanded&&floor!==3?{
+    id:`f${floor}-stairwell`,a:key(1,5),b:key(1,6),floor,x:-30,z:-16.5,axis:'x',open:false,locked:false,stairwell:true,
+  }:null;
   const doorEdges = new Map(doors.map(d => [edgeKey(d.a, d.b), d]));
+  if(stairDoor)doorEdges.set(edgeKey(stairDoor.a,stairDoor.b),stairDoor);
   const walls = [];
   const seen = new Set();
   for (const [k, cell] of cells) {
@@ -83,11 +87,11 @@ export function makeLayout(floor = 0, siteIndex = 0, expanded = false, rescue = 
       seen.add(e);
       const pos = world(cell.x + dx / 2, cell.z + dz / 2);
       const door = doorEdges.get(e);
-      walls.push({ ...pos, axis: dx ? 'z' : 'x', door, exterior: !neighbor });
+      walls.push({ ...pos, axis: dx ? 'z' : 'x', door, exterior: !neighbor, stairwell:cell.room==='stairwell'||neighbor?.room==='stairwell' });
     }
   }
   const directory=floor===3?{x:-4,z:-21}:{...world(9,20)},schedule=floor===3?{x:-4,z:-18}:{...world(17,11)};
-  return { floor, expanded, rescue:floor===3&&rescue, stairLinks:[], cells, rooms, doors, doorEdges, walls,exits:floor===0?[{x:0,z:39},...(expanded?[{x:-19.5,z:-32.7}]:[])]:[],
+  return { floor, expanded, rescue:floor===3&&rescue, stairLinks:[], stairDoor, cells, rooms, doors, doorEdges, walls,exits:floor===0?[{x:0,z:39},...(expanded?[{x:-19.5,z:-32.7}]:[])]:[],
     exit: { ...world(11, floor===0?24:22), floor: 0 },
     elevator: { ...world(11, 3), floor, label: 'Elevator / stairs' },
     directory: { ...directory, floor, label: floor ? `${ALL_FLOORS[floor]} directory` : 'Staff directory' },

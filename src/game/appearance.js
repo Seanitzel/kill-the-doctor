@@ -267,7 +267,7 @@ function trimSourceSleeves(mesh) {
   mesh.geometry = geometry;
   mesh.userData.appearanceGeometryOwned = true;
 }
-function fitSuitSleeves(model, top, mat) {
+function fitSuitSleeves(model, top, mat, cuffMaterial) {
   // Replace the source sweater sleeves, rather than drawing a second sleeve
   // over them. The rounded shoulder closes the replacement at every arm angle.
   trimSourceSleeves(top);
@@ -298,7 +298,7 @@ function fitSuitSleeves(model, top, mat) {
     const cuff = new THREE.TorusGeometry(.043, .0035, 5, 12);
     cuff.applyQuaternion(new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(0, 0, 1), direction));
     cuff.translate(...c.clone().addScaledVector(direction, -.026).toArray());
-    attachGeometry(model, fore, cuff, clothMaterial('#e7e4df'), 'KTD suit cuff');
+    attachGeometry(model, fore, cuff, cuffMaterial||clothMaterial('#e7e4df'), 'KTD suit cuff');
   }
 }
 function securityEquipment(model){

@@ -41,12 +41,39 @@ export function buildLift(layout,m){
   const floor=sign(FLOOR_CODES[layout.floor],'CALL',.25,.33);floor.name='Lift floor indicator';floor.position.set(x+1.55,1.77,faceZ);group.add(floor);const wallNumber=sign(FLOOR_CODES[layout.floor],'FLOOR',.65,.92,{background:'#203b4a',color:'#e1edf0',center:true,fontSize:740,subFontSize:110});wallNumber.name='Large floor number left of elevator';wallNumber.position.set(x-1.92,1.72,faceZ+.03);group.add(wallNumber);
   return group;
 }
+function buildDoorLeaf(w,m){
+  const pivot=new THREE.Group();
+  pivot.position.set(w.x-.86,0,w.z);
+  // Divide the leaf at its vision panel so glazing never overlaps a solid slab.
+  const panelBottom=1.42,panelTop=2.19;
+  const slab=(x,y,width,height)=>mesh('box',m.blue,[width,height,.08],[x,y,0],pivot);
+  slab(.86,(panelBottom+.02)/2,1.72,panelBottom-.02);
+  slab(.86,(panelTop+2.58)/2,1.72,2.58-panelTop);
+  slab(.445,(panelBottom+panelTop)/2,.89,panelTop-panelBottom);
+  slab(1.495,(panelBottom+panelTop)/2,.45,panelTop-panelBottom);
+  const panel=mesh('box',m.glass,[.39,panelTop-panelBottom-.05,.048],[1.085,(panelBottom+panelTop)/2,0],pivot);
+  panel.name='Door vision panel';
+  for(const x of [.89,1.28])mesh('box',m.steel,[.036,panelTop-panelBottom,.091],[x,(panelBottom+panelTop)/2,0],pivot);
+  for(const y of [panelBottom,panelTop])mesh('box',m.steel,[.426,.035,.091],[1.085,y,0],pivot);
+  for(const y of [.35,1.3,2.26])mesh('cylinder',m.steel,[.037,.15,.037],[0,y,0],pivot).name='Door hinge';
+  for(const face of [-1,1]){
+    mesh('box',m.steel,[.065,.20,.022],[1.48,1.12,face*.05],pivot);
+    mesh('box',m.steel,[.19,.033,.09],[1.41,1.12,face*.086],pivot);
+  }
+  mesh('box',m.steel,[1.66,.23,.09],[.86,.176,0],pivot);
+  return pivot;
+}
 export function buildHospital(layout, m, site=null, interior=null, {story=!!interior,infiltration=['china','russia','romania'].includes(site?.id)}={}) {
   const group = new THREE.Group(), batch = new Batcher(group), colliders = [], interactables = [], fixtures = [], wallMeshes = [], pharmacies = [], bathrooms = [], operatingSets = [], workstations = [], entrances=[];
   group.userData.storyInterior=story;
   const cube = (...args) => batch.box(...args);
   if(interior)group.userData.interiorProfile=interior;
   const joinedWalls=new JoinedWalls(),seatRequests=[],seats=[];let waitingMaterials;
+  const stairwell=layout.stairDoor?new THREE.Group():null;
+  const stairBatch=stairwell?new Batcher(stairwell):null;
+  const stairWalls=stairwell?new JoinedWalls():null;
+  const stairColliders=[];
+  if(stairwell){stairwell.name='Stairwell enclosure';group.add(stairwell);}
   const chairAt=(x,z,rotation=0,room=null)=>seatRequests.push({x,z,rotation,room});
   const collider = (x, z, w, d, object = null) => { const c = { minX: x - w / 2, maxX: x + w / 2, minZ: z - d / 2, maxZ: z + d / 2, object }; colliders.push(c); return c; };
   batch.collider=(x,z,w,d,h,rot,type)=>{const c=footprint(x,z,w,d,h,rot,type);colliders.push(c);return c;};
@@ -55,9 +82,19 @@ export function buildHospital(layout, m, site=null, interior=null, {story=!!inte
   for (const cell of layout.cells.values()) {
     const { x, z } = world(cell.x, cell.z);
     if(layout.floor===0&&(cell.z>=23||layout.expanded&&cell.z<3&&cell.x<10)){cube(m.dark,x,-.075,z,TILE,.15,TILE);continue;}
-    const shaft=layout.expanded&&cell.x<2&&cell.z<=5,ids=layout.publicFloors||[0,1,2],down=ids.indexOf(layout.floor)>0,top=ids.at(-1)===layout.floor;
-    if(!shaft||!down)cube(m.floor,x,-.075,z,TILE,.15,TILE);else if(cell.z===5)cube(m.floor,x,-.075,-17.15,TILE,.15,1.3);
-    if(!shaft||top)cube(m.ceiling, x, 3.68, z, TILE, .12, TILE);
+    const shaft=cell.room==='stairwell',ids=layout.publicFloors||[0,1,2],down=ids.indexOf(layout.floor)>0,top=ids.at(-1)===layout.floor;
+    const structure=shaft?stairBatch:batch;
+    if(!shaft||!down)structure.box(m.floor,x,-.075,z,TILE,.15,TILE);
+    else if(cell.z===5)structure.box(m.floor,x,-.075,-17.15,TILE,.15,1.3);
+    if(!shaft||top)structure.box(m.ceiling,x,3.68,z,TILE,.12,TILE);
+    if(shaft){
+      if(cell.x===1&&cell.z===3){
+        const sconce=mesh('box',m.steel,[.58,.16,.12],[-30,2.58,-25.36],stairwell);
+        sconce.name='Stairwell wall-mounted light housing';
+        mesh('box',m.light,[.49,.1,.035],[-30,2.58,-25.29],stairwell).name='Stairwell wall-mounted light';
+      }
+      continue;
+    }
     if ((cell.x + cell.z) % 3 === 0) {
       cube(m.steel, x, 3.58, z, 1.35, .09, .67); cube(m.light, x, 3.52, z, 1.23, .025, .56);
       cube(m.steel, x, 3.5, z, 1.24, .03, .02);
@@ -68,9 +105,9 @@ export function buildHospital(layout, m, site=null, interior=null, {story=!!inte
     }
     if (cell.room === 'hall' && ((cell.x === 10 && cell.z > 5 && cell.z < 19) || (cell.z === 10 && cell.x > 4 && cell.x < 18))) cube(m.stripe, x, .012, z, .035, .013, TILE);
   }
-  function wallSection(x, z, axis, length, window = false, glass = false) {
+  function wallSection(x, z, axis, length, window = false, glass = false, walls=joinedWalls) {
     const horizontal = axis === 'x', sx = horizontal ? length : .18, sz = horizontal ? .18 : length;
-    const wallCube = (...args)=>joinedWalls.box(...args);
+    const wallCube = (...args)=>walls.box(...args);
     if(glass){
       wallCube(interior?.country==='russia'?m.hallGlass:m.hallFrost,x,.7,z,sx,1.28,sz);wallCube(m.hallGlass,x,2.46,z,sx,2.24,sz);
       for(const side of[-1,1])wallCube(m.steel,x+(horizontal?side*(length/2-.025):0),1.82,z+(horizontal?0:side*(length/2-.025)),horizontal?.05:.2,3.64,horizontal?.2:.05);
@@ -94,25 +131,42 @@ export function buildHospital(layout, m, site=null, interior=null, {story=!!inte
   }
   for (const w of layout.walls) {
     if(layout.floor===0&&w.exterior&&(w.z>34.5||layout.expanded&&w.z<-25.5))continue; // Open view from the forecourt to the night street.
-    if (!w.door) { const hall=!w.exterior&&[-1,1].some(side=>{const p=tileAt(w.x+(w.axis==='z'?side*.3:0),w.z+(w.axis==='x'?side*.3:0));return layout.cells.get(key(p.x,p.z))?.room==='hall';});wallSection(w.x,w.z,w.axis,TILE,wallHasWindow(w),!!interior?.glassHalls&&hall||!!interior?.glassEnds&&farHallGlass(layout,w));continue; }
-    const door = w.door;
-    const width = 1.8, remainder = (TILE - width) / 2;
-    wallSection(w.x - (width + remainder) / 2, w.z, 'x', remainder);
-    wallSection(w.x + (width + remainder) / 2, w.z, 'x', remainder);
-    joinedWalls.box(m.wall, w.x, 3.13, w.z, width, 1, .18);
+    const firstCollider=colliders.length;
+    const walls=w.stairwell?stairWalls:joinedWalls;
+    if (!w.door) {
+      const hall=!w.exterior&&[-1,1].some(side=>{if(w.stairwell)return false;const p=tileAt(w.x+(w.axis==='z'?side*.3:0),w.z+(w.axis==='x'?side*.3:0));return layout.cells.get(key(p.x,p.z))?.room==='hall';});
+      wallSection(w.x,w.z,w.axis,TILE,!w.stairwell&&wallHasWindow(w),!w.stairwell&&(!!interior?.glassHalls&&hall||!!interior?.glassEnds&&farHallGlass(layout,w)),walls);
+      if(w.stairwell)stairColliders.push(...colliders.slice(firstCollider));
+      continue;
+    }
+    const door=w.door,room=layout.rooms.find(r=>r.id===door.room);
+    const width=1.8,remainder=(TILE-width)/2;
+    wallSection(w.x-(width+remainder)/2,w.z,'x',remainder,false,false,walls);
+    wallSection(w.x+(width+remainder)/2,w.z,'x',remainder,false,false,walls);
+    walls.box(m.wall,w.x,3.13,w.z,width,1,.18);
     Object.assign(collider(w.x,w.z,1.93,.25),{minY:2.59,maxY:3.6,type:'header'});
-    joinedWalls.box(m.steel, w.x - .93, 1.3, w.z, .08, 2.6, .25); joinedWalls.box(m.steel, w.x + .93, 1.3, w.z, .08, 2.6, .25); joinedWalls.box(m.steel, w.x, 2.63, w.z, 1.93, .08, .25);
-    const pivot = new THREE.Group();pivot.name='Hinged office door'; pivot.position.set(w.x - .86, 0, w.z); group.add(pivot);for(const y of [.38,1.28,2.18])mesh('cylinder',m.steel,[.018,.12,.018],[0,y,0],pivot);
-    mesh('box', m.blue, [1.72, 2.58, .08], [.86, 1.29, 0], pivot);
-    mesh('box', m.glass, [.6, .55, .095], [.86, 1.84, 0], pivot);
-    mesh('box', m.steel, [.18, .035, .13], [1.49, 1.12, .07], pivot);
-    mesh('box', m.steel, [.18, .035, .13], [1.49, 1.12, -.07], pivot);
-    mesh('box', m.steel, [1.68, .27, .09], [.86, .23, 0], pivot);
-    door.pivot=pivot;door.openAngle=layout.rooms.find(r=>r.id===door.room).center.z<door.z?Math.PI/2:-Math.PI/2;door.angle=door.open?door.openAngle:0;pivot.rotation.y=door.angle;
-    collider(w.x, w.z, 1.8, .18, door);
-    interactables.push({ type: 'door', label: layout.rooms.find(r => r.id === door.room).name, x: w.x, z: w.z, door });
-    const room = layout.rooms.find(r => r.id === door.room);
-    const label=placeSign(room.kind==='bathroom'?'BATHROOM':`${room.number}  ${room.name}`, room.subtitle, w.x, 2.94, w.z + (room.center.z < door.z ? .13 : -.13), room.center.z < door.z ? 0 : Math.PI, 2.5, .5);
+    for(const side of [-1,1])walls.box(m.steel,w.x+side*.91,1.3,w.z,.10,2.6,.25);
+    walls.box(m.steel,w.x,2.63,w.z,1.93,.08,.25);
+    const pivot=buildDoorLeaf(w,m),parent=door.stairwell?stairwell:group;
+    pivot.name=door.stairwell?'Stairwell access door':'Hinged office door';
+    parent.add(pivot);
+    door.pivot=pivot;
+    door.openAngle=door.stairwell||room.center.z>=door.z?-Math.PI/2:Math.PI/2;
+    door.angle=door.open?door.openAngle:0;
+    pivot.rotation.y=door.angle;
+    Object.assign(collider(w.x,w.z,1.8,.18,door),{type:'door',minY:0,maxY:2.6});
+    interactables.push({type:'door',label:door.stairwell?'Stairwell door':room.name,x:w.x,z:w.z,door});
+    if(door.stairwell){
+      stairColliders.push(...colliders.slice(firstCollider));
+      for(const side of [-1,1]){
+        const label=sign(side>0?'STAIRWELL':FLOORS[layout.floor].toUpperCase(),'KEEP DOOR CLOSED',1.66,.36,{center:true});
+        label.position.set(w.x,2.93,w.z+side*.135);
+        label.rotation.y=side<0?Math.PI:0;
+        stairwell.add(label);
+      }
+      continue;
+    }
+    const label=placeSign(room.kind==='bathroom'?'BATHROOM':`${room.number}  ${room.name}`,room.subtitle,w.x,2.94,w.z+(room.center.z<door.z?.13:-.13),room.center.z<door.z?0:Math.PI,2.5,.5);
     label.name='Department door label';label.userData.room=room.id;label.userData.title=room.kind==='bathroom'?'BATHROOM':`${room.number}  ${room.name}`;
     if(room.kind==='bathroom')addHangingToiletSign(group,batch,m,door);
   }
@@ -300,7 +354,7 @@ export function buildHospital(layout, m, site=null, interior=null, {story=!!inte
     const probes=[x-.42,x+.42];
     if(probes.every(px=>chairFits(px,z,rot,layout,colliders))){waitingMaterials||={...m,steel:material(interior?.metal||'#b5c2cb',{metalness:.55,roughness:.35}),chair:material(interior?.chair||'#3c7494',{roughness:.86})};const row=waitingBench(batch,waitingMaterials,x,z,rot,2);seats.push(...row.map(seat=>({...seat,room:null,department:room.id})));}
   }
-  addStairwell(group,batch,m,layout);interactables.push(...layout.stairLinks);
+  if(stairwell){addStairwell(stairwell,stairBatch,m,layout);interactables.push(...layout.stairLinks);}
   if(layout.expanded&&layout.floor===0){
     const center={x:-19.5,z:-25.5},entry=new THREE.Group();entry.name='Rear automatic exit';group.add(entry);const leaves=[],glass=material('#91bbc9',{transparent:true,opacity:.36,roughness:.17,metalness:.15,depthWrite:false,side:THREE.DoubleSide});
     for(const side of[-1,1]){const leaf=new THREE.Group();leaf.position.set(center.x+side*1.5,0,center.z);entry.add(leaf);mesh('box',glass,[3,2.7,.06],[0,1.4,0],leaf);for(const x of[-1.5,1.5])mesh('box',m.steel,[.05,2.7,.08],[x,1.4,0],leaf);for(const y of[.08,1.2,2.75])mesh('box',m.steel,[3,.05,.08],[0,y,0],leaf);leaf.userData.side=side;leaf.userData.bodyBounds=Object.assign(collider(leaf.position.x,center.z,3,.06),{minY:0,maxY:2.8,type:'entrance-glass',dynamic:true});leaves.push(leaf);}
@@ -318,7 +372,7 @@ export function buildHospital(layout, m, site=null, interior=null, {story=!!inte
   }
   for(const seat of seatRequests)if(chairFits(seat.x,seat.z,seat.rotation,layout,colliders)){chair(batch,m,seat.x,seat.z,seat.rotation);seats.push(seat);}
   addInteriorDetails(group,batch,m,layout,interior,{colliders});localizeSigns(group,interior);
-  const statics = [...batch.finish(),...joinedWalls.finish(group)];
-  return { seats,lift:lift.userData.lift,workstations,entrances, group, colliders, interactables, fixtures, wallMeshes, statics, pharmacy:pharmacies[0]||null, pharmacies,bathrooms,operatingSets,
+  const statics=[...batch.finish(),...joinedWalls.finish(group),...(stairwell?[...stairBatch.finish(),...stairWalls.finish(stairwell)]:[])];
+  return { seats,stairwell,stairColliders,lift:lift.userData.lift,workstations,entrances, group, colliders, interactables, fixtures, wallMeshes, statics, pharmacy:pharmacies[0]||null, pharmacies,bathrooms,operatingSets,
     disposeProps(){for(const props of [...bathrooms,...operatingSets])props.dispose();} };
 }

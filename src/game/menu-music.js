@@ -19,9 +19,9 @@ export function menuScoreBuffer(ctx){
   return buffer;
 }
 export class MenuMusic{
-  constructor(settings){this.settings=settings;this.active=true;this.unlocked=false;this.disposed=false;}
-  unlock(){if(this.disposed)return;this.unlocked=true;if(!this.ctx){try{this.ctx=new(window.AudioContext||window.webkitAudioContext)();this.gain=this.ctx.createGain();this.gain.connect(this.ctx.destination);this.source=this.ctx.createBufferSource();this.source.buffer=menuScoreBuffer(this.ctx);this.source.loop=true;this.source.connect(this.gain);this.source.start();}catch{return;}}this.sync();}
-  sync(){if(!this.ctx||this.disposed)return;const play=this.active&&!document.hidden&&this.settings.volume>0;this.gain.gain.setTargetAtTime(play?this.settings.volume*.65:0,this.ctx.currentTime,.15);const action=play?this.ctx.resume():this.ctx.suspend();action.catch(()=>{});}
+  constructor(settings,output){this.settings=settings;this.output=output;this.active=true;this.unlocked=false;this.disposed=false;}
+  unlock(){if(this.disposed)return;this.unlocked=true;if(!this.ctx&&(!this.settings.volume||!this.active))return;if(!this.ctx){try{this.ctx=this.output?.open()||new(window.AudioContext||window.webkitAudioContext)();this.gain=this.ctx.createGain();this.gain.connect(this.ctx.destination);this.source=this.ctx.createBufferSource();this.source.buffer=menuScoreBuffer(this.ctx);this.source.loop=true;this.source.connect(this.gain);this.source.start();}catch{return;}}this.sync();}
+  sync(){if(this.disposed)return;if(!this.ctx){if(this.unlocked&&this.active&&this.settings.volume)this.unlock();return;}const play=this.active&&!document.hidden&&this.settings.volume>0;this.gain.gain.setTargetAtTime(play?this.settings.volume*.65:0,this.ctx.currentTime,.15);const action=this.output?this.output.setActive(this,play):play?this.ctx.resume():this.ctx.suspend();action.catch(()=>{});}
   setActive(value){this.active=value;this.sync();}
-  dispose(){if(this.disposed)return;this.disposed=true;try{this.source?.stop();}catch{}this.source?.disconnect();if(this.source)this.source.buffer=null;this.gain?.disconnect();this.ctx?.close().catch(()=>{});this.ctx=null;this.source=null;this.gain=null;}
+  dispose(){if(this.disposed)return;this.disposed=true;try{this.source?.stop();}catch{}this.source?.disconnect();if(this.source)this.source.buffer=null;this.gain?.disconnect();if(this.output)this.output.setActive(this,false).catch(()=>{});else this.ctx?.close().catch(()=>{});this.ctx=null;this.source=null;this.gain=null;}
 }

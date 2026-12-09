@@ -21,6 +21,7 @@ import PhoneMusic from './PhoneMusic.vue';
 import HudNotices from './HudNotices.vue';
 import AssignmentBrief from './AssignmentBrief.vue';
 import InfiltrationHUD from './InfiltrationHUD.vue';
+import {AudioOutput} from './game/audio-output.js';
 import {GraphicsStartupError,interruptedStartup,markPendingStartup,yieldToBrowser} from './game/startup.js';
 import CharacterStudio from './CharacterStudio.vue';
 import {ALL_FLOORS as FLOORS,ALL_FLOOR_CODES as FLOOR_CODES,FLOOR_THEMES} from './game/layout.js';
@@ -64,7 +65,8 @@ function openPhone(){if(engine?.setPhoneOpen(true)){phoneOpen.value=true;phoneCo
 function collapsePhone(value){phoneCollapsed.value=!!value;engine?.setPhoneCollapsed(value);}
 function phonePlaying(value){if(engine)engine.audio.phoneMusic=!!value;}
 watch([screen,overlay],()=>{if(screen.value!=='game'||overlay.value){closePhone();closeInstruments();}});
-const menuMusic=new MenuMusic(save.settings);const menuSound=ref(false);
+const audioOutput=new AudioOutput();
+const menuMusic=new MenuMusic(save.settings,audioOutput);const menuSound=ref(false);
 function enableMenuSound(){menuMusic.unlock();if(menuMusic.ctx){menuMusic.ctx.onstatechange=()=>{if(!appDisposed)menuSound.value=menuMusic.ctx?.state==='running';};menuSound.value=menuMusic.ctx.state==='running';}}
 function menuGesture(){if(screen.value==='menu')enableMenuSound();else if(screen.value==='game'&&!overlay.value&&!loading.value&&engine?.audio.ctx?.state==='suspended')engine.audio.pause(false);}
 function menuVisibility(){menuMusic.sync();}
@@ -97,7 +99,7 @@ function queueAutomaticFlight(){feedbackTimers.cancel('auto-flight');if(automati
 function rewardComplete(){automaticFlight.value=!!nextFlight(result.value,save);queueAutomaticFlight();}
 watch(overlay,queueAutomaticFlight);
 function chooseMode(mode,id){if(setPlayMode(save,mode,id)){if(mode==='freestyle')save.settings.difficulty=effectiveDifficulty(save);persist();overlay.value=null;}}
-function beginFlight(route){if(screen.value==='travel'||!engine)return;automaticFlight.value=false;feedbackTimers.cancel('auto-flight');engine.stop();engine.storyMusic=true;overlay.value=null;flight.value=route;screen.value='travel';engine.audio.start().catch(()=>{});}
+function beginFlight(route){if(screen.value==='travel')return;automaticFlight.value=false;feedbackTimers.cancel('auto-flight');if(engine){engine.stop();engine.storyMusic=true;engine.audio.start().catch(()=>{});}overlay.value=null;flight.value=route;screen.value='travel';}
 function nextMission(){if(loading.value||['travel','story','ending'].includes(screen.value))return;automaticFlight.value=false;feedbackTimers.cancel('auto-flight');const route=nextFlight(result.value,save);if(route&&!save.pendingTravel)save.pendingTravel={from:route.from.id,to:route.to.id};if(result.value?.success&&result.value.playMode==='story'&&campaignDone.value&&!save.storyReplayId&&!save.pendingTravel){openOverlay('campaign');return;}startMission();}
 function finishFlight(){if(screen.value!=='travel')return;const destination=flight.value?.to;if(destination){save.storyReplayId=destination.id;save.countryId=destination.id;save.activeAssignment=null;}flight.value=null;save.pendingTravel=null;persist();screen.value='results';startMission();}
 const nextAssignment=computed(()=>assignmentType(save));
@@ -125,11 +127,11 @@ function openOverlay(name) { cancelLiftSelection();closeInstruments(); overlay.v
 function closeOverlay() { const wasLift=overlay.value==='lift';cancelLiftSelection();feedbackTimers.cancel('contact-refusal');if(overlay.value==='characters')syncCharacterPortraits();overlay.value = null; clue.value = null; badge.value = null; if (screen.value === 'game') engine?.pause(false,{preserveRun:wasLift}); else if(['story','ending'].includes(screen.value)) engine?.audio.pause(false); }
 function pause() { if (screen.value !== 'game' || loading.value) return; if (overlay.value) closeOverlay(); else openOverlay('pause'); }
 function startMission(){
-  if(loading.value||screen.value==='story')return;if(!engine){startupFailure(new Error('Graphics could not initialize. Reload the game to try again.'));return;}if(save.playMode==='story'&&campaignDone.value&&!save.storyReplayId&&!save.pendingTravel){openOverlay('campaign');return;}
+  if(loading.value||screen.value==='story')return;if(save.playMode==='story'&&campaignDone.value&&!save.storyReplayId&&!save.pendingTravel){openOverlay('campaign');return;}
   const route=pendingFlight(save);if(route){beginFlight(route);return;}if(save.pendingTravel){save.pendingTravel=null;persist();}
   const assignment=prepareAssignment(save);activeStory.value=assignment.story;persist();
   if(assignment.introSeen){enterHospital();return;}
-  engine?.stop();engine.storyMusic=true;engine?.audio.start();overlay.value=null;screen.value='story';
+  if(engine){engine.stop();engine.storyMusic=true;engine.audio.start();}overlay.value=null;screen.value='story';
 }
 function restartMission(){if(loading.value)return;mission.value?.finish(false,'Assignment restarted.');persist();enterHospital();}
 function startupFailure(value){
@@ -142,19 +144,17 @@ async function retryPreparation(lighter=false){
 }
 async function enterHospital(lighter=false){
   if(loading.value||appDisposed)return;
-  if(lighter){
-    try{replaceGameEngine(true);}catch(value){startupFailure(value);return;}
-  }
-  if(!engine){startupFailure(new Error('Graphics could not initialize. Try lighter graphics.'));return;}
   const serial=++launchSerial;
   let currentEngine=engine;
   markPendingStartup(true);
   loading.value=true;screen.value='loading';overlay.value=null;error.value=null;Object.assign(preparation,{label:'Preparing your assignment',progress:0,detail:'Your assignment will open automatically.'});
   feedbackTimers.clear();portraitSerial++;shotFlash.value=false;hit.value=false;soundCaption.value=null;
-  currentEngine.storyMusic=false;currentEngine.audio.start().catch(()=>{});
   try{
     // Paint the busy state before constructing anything expensive.
     await nextTick();await yieldToBrowser();
+    if(lighter||!currentEngine)currentEngine=await recoverGraphicsEngine(serial);
+    if(appDisposed||serial!==launchSerial)return;
+    currentEngine.storyMusic=false;currentEngine.audio.start().catch(()=>{});
     if(currentEngine.startTask?.signal.aborted)await currentEngine.startPromise?.catch(()=>{});
     if(appDisposed||serial!==launchSerial)return;
     const assignment=prepareAssignment(save);persist();
@@ -172,7 +172,8 @@ async function enterHospital(lighter=false){
       Object.assign(preparation,{label:'Reconnecting graphics',detail:'Retrying the same assignment with lighter graphics.'});
       await nextTick();await yieldToBrowser();
       if(appDisposed||serial!==launchSerial)return;
-      currentEngine=replaceGameEngine(true);
+      currentEngine=await recoverGraphicsEngine(serial);
+      if(appDisposed||serial!==launchSerial)return;
       started=await start();
     }
     if(appDisposed||serial!==launchSerial||currentEngine!==engine)return;
@@ -220,6 +221,17 @@ function updateGraphicsRecovery(interrupted){
     if(engine===current&&screen.value==='game'&&current.contextLost)enterHospital(true);
   });
 }
+async function recoverGraphicsEngine(serial){
+  engine?.dispose();
+  engine=null;
+  // WebKit may briefly return an unusable context while the old GPU resources are released.
+  for(const delay of [350,1000,2500]){
+    await new Promise(resolve=>setTimeout(resolve,delay));
+    if(appDisposed||serial!==launchSerial)return null;
+    try{return replaceGameEngine(true);}
+    catch(error){if(!(error instanceof GraphicsStartupError)||delay===2500)throw error;}
+  }
+}
 function replaceGameEngine(compatibility){
     engine?.dispose();
     engine=null;
@@ -243,15 +255,15 @@ function replaceGameEngine(compatibility){
       shot: () => { nativeFeedback('shot');shotFlash.value = true; feedbackTimers.after('shot',95,()=>shotFlash.value=false); },
       hit: () => { hit.value = true; feedbackTimers.after('hit',260,()=>hit.value=false); },
       result:missionResult,
-    },{compatibility});
+    },{compatibility,audioOutput});
     engine.presentationOnly=['travel','story','ending','loading','startup-error','results'].includes(screen.value);
     return engine;
 }
 onMounted(() => {
-  enableMenuSound();
   try {
     replaceGameEngine(interruptedStartup());
   } catch (e) { error.value = `WebGL could not initialize. Try a browser with hardware acceleration enabled. ${e.message}`; }
+  enableMenuSound();
   // Dev-only inspection enables browser acceptance tests without changing the shipped UI.
   if (import.meta.env.DEV || import.meta.env.MODE==='native-test') window.__ktd = debugBridge = { get engine() { return engine; }, get mission() { return mission.value; }, get save() { return save; }, get hud() { return hud; } };
   initializeNative({background:()=>{persist();engine?.resetTouch();if(screen.value==='game'&&!overlay.value)openOverlay('pause');else engine?.pause(true);},back:()=>{if(loading.value)toMenu();else if(overlay.value)closeOverlay();else if(screen.value==='game')pause();else if(screen.value==='travel')finishFlight();else if(screen.value==='results'||screen.value==='story'||screen.value==='ending')toMenu();else NativeApp.exitApp();}}).then(cleanup=>{if(appDisposed)cleanup();else nativeCleanup=cleanup;}).catch(()=>{});
@@ -261,7 +273,7 @@ onMounted(() => {
   window.addEventListener('keydown',globalKey);window.addEventListener('pointerdown',menuGesture,{passive:true});window.addEventListener('touchend',menuGesture,{passive:true});window.addEventListener('click',menuGesture,{passive:true});window.addEventListener('keydown',menuGesture);document.addEventListener('visibilitychange',menuVisibility);
   removePageZoomRecovery=installPageZoomRecovery();removeGestureGuard=installGameGestureGuard(document,()=>screen.value==='game'&&!overlay.value&&(!phoneOpen.value||phoneCollapsed.value));
 });
-onBeforeUnmount(() => { cancelLiftSelection();appDisposed=true;launchSerial++;portraitSerial++;menuMusic.dispose();window.removeEventListener('pointerdown',menuGesture);window.removeEventListener('touchend',menuGesture);window.removeEventListener('click',menuGesture);window.removeEventListener('keydown',menuGesture);document.removeEventListener('visibilitychange',menuVisibility);removeGestureGuard();removePageZoomRecovery();stopCameraDiagnostics();nativeCleanup();feedbackTimers.dispose();engine?.dispose();engine=null;if(window.__ktd===debugBridge)delete window.__ktd;if(Object.getOwnPropertyDescriptor(window,'__northline')?.get===diagnosticGetter)delete window.__northline;window.removeEventListener('keydown',globalKey); });
+onBeforeUnmount(() => { cancelLiftSelection();appDisposed=true;launchSerial++;portraitSerial++;menuMusic.dispose();window.removeEventListener('pointerdown',menuGesture);window.removeEventListener('touchend',menuGesture);window.removeEventListener('click',menuGesture);window.removeEventListener('keydown',menuGesture);document.removeEventListener('visibilitychange',menuVisibility);removeGestureGuard();removePageZoomRecovery();stopCameraDiagnostics();nativeCleanup();feedbackTimers.dispose();engine?.dispose();audioOutput.dispose();engine=null;if(window.__ktd===debugBridge)delete window.__ktd;if(Object.getOwnPropertyDescriptor(window,'__northline')?.get===diagnosticGetter)delete window.__northline;window.removeEventListener('keydown',globalKey); });
 </script>
 <template>
   <main class="game-shell" :style="{ '--impairment-blur': `${(hud.impairmentStrength || 0)*3}px` }" :class="[{ 'mobile-mode':isTouch,'native-mode':native,'has-overlay':!!overlay, 'in-game': screen === 'game', 'impaired': hud.impairment > 0 && screen === 'game', 'blackout': hud.blackout > 0 && screen === 'game', 'emergency': hud.state === 'escape' && screen === 'game' }, screen]">
@@ -289,7 +301,7 @@ onBeforeUnmount(() => { cancelLiftSelection();appDisposed=true;launchSerial++;po
         </div>
       </section>
       <aside class="scene-label"><span class="eyebrow">{{currentCountry.hospital.toUpperCase()}} / MAIN BUILDING</span><span class="scene-title">The night shift.</span><p>Three public floors. A locked basement.<br/>More than one kind of assignment.</p><div class="scene-meta"><span>THREE CONNECTED WINGS</span><span>G + 1 + 2 + B</span></div></aside>
-      <footer class="menu-footer"><span><Headphones :size="13"/> HEADPHONES RECOMMENDED</span><span class="menu-version">{{ready?'READY TO ENTER':assetStatus.toUpperCase()}} <span class="live-dot" :class="{loading: !ready}"></span></span><button @click="openOverlay('credits')">BUILD 03.43.0 <ArrowUpRight :size="12"/></button></footer>
+      <footer class="menu-footer"><span><Headphones :size="13"/> HEADPHONES RECOMMENDED</span><span class="menu-version">{{ready?'READY TO ENTER':assetStatus.toUpperCase()}} <span class="live-dot" :class="{loading: !ready}"></span></span><button @click="openOverlay('credits')">BUILD 03.43.1 <ArrowUpRight :size="12"/></button></footer>
     </template>
     <TravelSequence v-if="screen==='travel' && flight" :from="flight.from" :to="flight.to" :audio="engine.audio" @finish="finishFlight"/>
     <StoryIntro v-if="screen==='story' && activeStory" :key="activeStory.id" :story="activeStory" :paused="!!overlay" @finish="enterHospital" @back="toMenu" @references="openOverlay('references')"/>

@@ -70,7 +70,7 @@ const UP = new THREE.Vector3(0, 1, 0), DOWN=new THREE.Vector3(0,-1,0);
 const clamp = THREE.MathUtils.clamp;
 const distance = (a, b) => Math.hypot(a.x - b.x, a.z - b.z);
 export class GameEngine {
-  constructor(container, settings, hooks = {}, {compatibility=false}={}) {
+  constructor(container, settings, hooks = {}, {compatibility=false,audioOutput}={}) {
     this.compatibility=compatibility;
     this.disposed=false;this.startGeneration=0;this.pauseRevision=0;this.lastFrameAt=-Infinity;this.viewFrustum=new THREE.Frustum();this.viewMatrix=new THREE.Matrix4();this.npcSphere=new THREE.Sphere(new THREE.Vector3(),1.8);this.nearestFixtures=[];this.lightDirection=new THREE.Vector3();this.cameraRevision='northline-v2';this.mobile=touchDevice();this.touchInput=createTouchInput();this.inputEvents={move:0,look:0,shot:0};this.performance={frames:0,fps:0,last:performance.now()};
     this.container = container; this.settings = settings; this.hooks = hooks; this.keys = new Set(); this.paused = true; this.mission = null;
@@ -96,7 +96,7 @@ export class GameEngine {
     this.rim = new THREE.PointLight('#98bed7', 3, 9, 1.8); this.scene.add(this.rim);
     this.flash = new THREE.SpotLight('#d9eeff', 50, 24, Math.PI / 7, .55, 1.5); this.flash.castShadow = true; this.flash.shadow.mapSize.set(1024, 1024); this.flash.shadow.bias = -.0004; this.flash.shadow.normalBias = .045; this.scene.add(this.flash); this.scene.add(this.flash.target); this.flash.visible=true;this.flash.intensity=0;this.flash.shadow.autoUpdate=false;this.flash.shadow.needsUpdate=true;
     this.beam = new THREE.Mesh(new THREE.ConeGeometry(1.6, 10, 24, 1, true), new THREE.MeshBasicMaterial({color:'#bfdcff',transparent:true,opacity:.025,depthWrite:false,side:THREE.DoubleSide})); this.scene.add(this.beam); this.beam.visible=false;
-    this.audio = new HospitalAudio(settings);
+    this.audio = new HospitalAudio(settings,audioOutput);
     this.player = makeHuman({ gender: 'male', accent: '#263a4b' }, 'civilian'); this.scene.add(this.player.root); this.player.root.visible = false;
     this.weaponKind='pistol';this.weaponDrawn=false;this.weapon=weaponModel('pistol');this.player.root.add(this.weapon);this.weapon.visible=false;
     this.muzzle = new THREE.PointLight('#ddeaff', 0, 6); this.scene.add(this.muzzle);
@@ -110,7 +110,13 @@ export class GameEngine {
     this.ensureAssets().catch(()=>{});
     }catch(error){try{this.dispose();}catch{}throw error;}
   }
-  createRenderer(){return new THREE.WebGLRenderer({antialias:!this.mobile&&!this.compatibility,powerPreference:this.mobile||this.compatibility?'default':'high-performance'});}
+  createRenderer(){
+    try{
+      return new THREE.WebGLRenderer({antialias:!this.mobile&&!this.compatibility,powerPreference:this.mobile||this.compatibility?'default':'high-performance'});
+    }catch(cause){
+      throw new GraphicsStartupError('The browser could not start the 3D display. Please try again.',{cause});
+    }
+  }
   renderScene(){if(this.smoothing)this.smoothing.render(this.renderer,this.scene,this.camera);else this.renderer.render(this.scene,this.camera);}
   buildFloor(layout){return buildHospital(layout,this.materials);}
   ensureAssets(){

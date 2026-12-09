@@ -1,5 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import {AudioOutput} from '../src/game/audio-output.js';
+import {MenuMusic} from '../src/game/menu-music.js';
 import {HospitalAudio,HOSPITAL_SAMPLE_FILES} from '../src/game/audio.js';
 const SAMPLE_COUNT=Object.keys(HOSPITAL_SAMPLE_FILES).length;
 
@@ -177,4 +179,35 @@ test('all eight stalled voice loads expire, clear their slots and allow a clean 
 });
 test('a distressed actor sample follows the actor rather than retaining an old world position',async t=>{
  const h=harness(t),audio=h.audio();await audio.start();await flush();const n={id:'jamie',pos:{x:1,y:0,z:2}},record=audio.distress({gender:'male'},{x:1,y:1.5,z:2,floor:0},.9,n);assert.ok(record);assert.equal(record.panner.refDistance,6);n.pos.x=10;n.pos.z=12;audio.setListener({x:9,y:1.7,z:12},{x:0,y:0,z:1},0);assert.equal(record.panner.positionX.value,10);assert.equal(record.panner.positionY.value,1.5);assert.equal(record.panner.positionZ.value,12);audio.releaseSample(record,true);assert.ok(!audio.activeSamples.has(record));assert.equal(record.source.onended,null);
+});
+
+test('muted menu and mission defer opening the device until sound is enabled',async t=>{
+  const h=harness(t),output=new AudioOutput(),settings={volume:0,speech:true};
+  const menu=new MenuMusic(settings,output),audio=new HospitalAudio(settings,output);
+  menu.unlock();await audio.start();audio.pause(true);audio.pause(false);
+  assert.equal(h.contexts.length,0);
+  settings.volume=.5;
+  audio.setSettings(settings);await audio.start();
+  assert.equal(h.contexts.length,1);
+  assert.equal(audio.ctx.state,'running');
+  menu.dispose();await audio.dispose();await output.dispose();
+});
+
+test('menu and replacement engines share a single output and pause independently',async t=>{
+  const h=harness(t),output=new AudioOutput(),settings={volume:.5,speech:true};
+  const previousDocument=globalThis.document;
+  globalThis.document={hidden:false};
+  t.after(()=>{if(previousDocument===undefined)delete globalThis.document;else globalThis.document=previousDocument;});
+  const menu=new MenuMusic(settings,output),first=new HospitalAudio(settings,output);
+  menu.unlock();await first.start();
+  assert.equal(first.ctx,menu.ctx);
+  first.pause(true);assert.equal(menu.ctx.state,'running');
+  menu.setActive(false);assert.equal(menu.ctx.state,'suspended');
+  await first.dispose();
+  const next=new HospitalAudio(settings,output);await next.start();
+  assert.equal(next.ctx,menu.ctx);
+  assert.equal(h.contexts.length,1);
+  menu.dispose();assert.equal(next.ctx.state,'running');
+  await next.dispose();await output.dispose();
+  assert.equal(h.contexts[0].closeCalls,1);
 });

@@ -61,16 +61,19 @@ export function hospitalMachineBuffer(ctx,kind){
   return buffer;
 }
 export class HospitalAudio {
-  constructor(settings) {
-    this.settings=settings;this.ctx=null;this.nextNote=0;this.nextBeep=0;this.stepClock=0;this.enabled=true;this.noteIndex=0;this.samples={};
+  constructor(settings,output) {
+    this.output=output;this.settings=settings;this.ctx=null;this.nextNote=0;this.nextBeep=0;this.stepClock=0;this.enabled=true;this.noteIndex=0;this.samples={};
     this.ambientChannels=new Map();this.activeSamples=new Set();this.speechPriority=0;this.speechSerial=0;this.dialogueBuffers=new Map();this.dialogueTakes=new Map();
     this.dialogueSizes=new Map();this.dialogueBytes=0;this.dialogueRequests=new Map();this.voiceEpoch=0;this.listenerFloor=0;this.listenerPosition={x:0,y:1.7,z:0,floor:0};this.clinicalBuffers=new Map();
     this.disposed=false;this.controlEpoch=0;this.effectEpoch=0;this.timers=new Set();this.ownedNodes=new Set();this.backgroundSources=new Set();this.activeSynth=new Set();this.loadLifetime=new AbortController();
   }
   ownsContext(ctx){return !this.disposed&&!!ctx&&this.ctx===ctx&&ctx.state!=='closed';}
   own(node){this.ownedNodes.add(node);return node;}
+  setOutputActive(ctx,active){return this.output?this.output.setActive(this,active):active?ctx.resume():ctx.suspend();}
   async start() {
     if(this.disposed)return;
+    this.playRequested=true;
+    if(!this.settings.volume){this.enabled=true;return;}
     if(this.startPromise){this.pause(false);return this.startPromise;}
     this.enabled=true;this.controlEpoch++;
     const pending=this.startAudio();this.startPromise=pending;
@@ -79,7 +82,7 @@ export class HospitalAudio {
   async startAudio(){
     try {
       if (!this.ctx) {
-        this.ctx = new (window.AudioContext || window.webkitAudioContext)();
+        this.ctx = this.output?.open()||new (window.AudioContext || window.webkitAudioContext)();
         this.master = this.own(this.ctx.createGain()); this.master.gain.value = this.settings.volume * 0.45; this.master.connect(this.ctx.destination);
         this.music = this.own(this.ctx.createGain()); this.music.gain.value = 0.07; this.music.connect(this.master);
         this.lowpass = this.own(this.ctx.createBiquadFilter()); this.lowpass.type = 'lowpass'; this.lowpass.frequency.value = 9500; this.lowpass.connect(this.master);this.foley=new HospitalFoley(this.ctx,this.lowpass,this.samples);
@@ -91,22 +94,24 @@ export class HospitalAudio {
         const filter = this.own(this.ctx.createBiquadFilter()); filter.type = 'lowpass'; filter.frequency.value = 240;
         const g = this.own(this.ctx.createGain()); g.gain.value = 0.025; noise.connect(filter); filter.connect(g); g.connect(this.master); noise.start();this.backgroundSources.add(noise);
       }
-      const ctx=this.ctx,resuming=ctx.resume();
-      Promise.resolve(resuming).then(()=>{if(this.ownsContext(ctx)&&!this.enabled)ctx.suspend().catch(()=>{});}).catch(()=>{});
+      const ctx=this.ctx,resuming=this.setOutputActive(ctx,true);
+      Promise.resolve(resuming).then(()=>{if(this.ownsContext(ctx)&&!this.enabled)this.setOutputActive(ctx,false).catch(()=>{});}).catch(()=>{});
       await waitFor(resuming,{signal:this.loadLifetime.signal,timeout:2000});
-      if(!this.ownsContext(ctx)||!this.enabled){if(this.ownsContext(ctx)&&!this.enabled)await ctx.suspend();return;}
+      if(!this.ownsContext(ctx)||!this.enabled){if(this.ownsContext(ctx)&&!this.enabled)await this.setOutputActive(ctx,false);return;}
       this.setSettings(this.settings);await this.loadSamples();
     } catch { /* Captions and gameplay remain available without an audio device. */ }
   }
-  setSettings(settings) {this.settings=settings;if(this.disposed)return;if(!settings.volume||!settings.speech)this.cancelVoices();if(this.ctx&&this.master)this.master.gain.setTargetAtTime(this.enabled?settings.volume*.45:0,this.ctx.currentTime,.12);}
+  setSettings(settings) {this.settings=settings;if(this.disposed)return;if(!settings.volume||!settings.speech)this.cancelVoices();if(this.ctx&&this.master)this.master.gain.setTargetAtTime(this.enabled?settings.volume*.45:0,this.ctx.currentTime,.12);
+    if(settings.volume&&this.playRequested&&this.enabled&&!this.ctx&&!this.startPromise)this.start().catch(()=>{});
+  }
   pause(paused) {
     if(this.disposed)return;this.controlEpoch++;this.enabled=!paused;
     if(paused)this.stopAmbient();this.setSettings(this.settings);
-    try{const action=paused?this.ctx?.suspend():this.ctx?.resume();action?.catch(()=>{});}catch{}
+    try{if(this.ctx)this.setOutputActive(this.ctx,!paused&&!!this.settings.volume).catch(()=>{});}catch{}
   }
   failureCue(){
     const ctx=this.ctx;if(!ctx||this.disposed||!this.settings?.volume)return;
-    const epoch=this.controlEpoch;Promise.resolve(ctx.resume()).then(()=>{if(this.disposed||this.ctx!==ctx||epoch!==this.controlEpoch)return;const gain=ctx.createGain();gain.gain.value=this.settings.volume*.08;gain.connect(ctx.destination);const now=ctx.currentTime;for(const [offset,freq,duration]of [[0,196,.35],[.13,146.83,.45],[.28,98,.70]]){const o=ctx.createOscillator(),g=ctx.createGain();o.frequency.value=freq;g.gain.setValueAtTime(0,now+offset);g.gain.linearRampToValueAtTime(1,now+offset+.015);g.gain.exponentialRampToValueAtTime(.001,now+offset+duration);o.connect(g);g.connect(gain);o.onended=()=>{o.disconnect();g.disconnect();};o.start(now+offset);o.stop(now+offset+duration);}const id=setTimeout(()=>{this.timers.delete(id);gain.disconnect();if(!this.enabled&&this.ctx===ctx)ctx.suspend().catch(()=>{});},1200);this.timers.add(id);}).catch(()=>{});
+    const epoch=this.controlEpoch;Promise.resolve(this.setOutputActive(ctx,true)).then(()=>{if(this.disposed||this.ctx!==ctx||epoch!==this.controlEpoch)return;const gain=ctx.createGain();gain.gain.value=this.settings.volume*.08;gain.connect(ctx.destination);const now=ctx.currentTime;for(const [offset,freq,duration]of [[0,196,.35],[.13,146.83,.45],[.28,98,.70]]){const o=ctx.createOscillator(),g=ctx.createGain();o.frequency.value=freq;g.gain.setValueAtTime(0,now+offset);g.gain.linearRampToValueAtTime(1,now+offset+.015);g.gain.exponentialRampToValueAtTime(.001,now+offset+duration);o.connect(g);g.connect(gain);o.onended=()=>{o.disconnect();g.disconnect();};o.start(now+offset);o.stop(now+offset+duration);}const id=setTimeout(()=>{this.timers.delete(id);gain.disconnect();if(!this.enabled&&this.ctx===ctx)this.setOutputActive(ctx,false).catch(()=>{});},1200);this.timers.add(id);}).catch(()=>{});
   }
   delay(callback,ms){
     const epoch=this.effectEpoch,ctx=this.ctx;
@@ -173,10 +178,16 @@ export class HospitalAudio {
   purchaseCoin(){
     if(this.disposed||!this.settings?.volume)return;
     const Audio=globalThis.AudioContext||globalThis.webkitAudioContext;
-    if(!this.ctx&&!Audio)return;
-    const temporary=!this.ctx,ctx=this.ctx||new Audio(),epoch=this.controlEpoch;
-    Promise.resolve(ctx.resume()).then(()=>{
-      if(this.disposed){if(temporary)ctx.close().catch(()=>{});return;}
+    if(!this.ctx&&!this.output&&!Audio)return;
+    const temporary=!this.ctx,ctx=this.ctx||this.output?.open()||new Audio(),epoch=this.controlEpoch;
+    const cueOwner={},resume=this.output?this.output.setActive(cueOwner,true):ctx.resume();
+    const release=()=>{
+      if(this.output)return this.output.setActive(cueOwner,false).catch(()=>{});
+      if(temporary)return ctx.close().catch(()=>{});
+      if(!this.enabled&&this.controlEpoch===epoch)return ctx.suspend().catch(()=>{});
+    };
+    Promise.resolve(resume).then(()=>{
+      if(this.disposed){release();return;}
       const now=ctx.currentTime,mix=ctx.createGain();
       mix.gain.value=this.settings.volume*.095;
       mix.connect(ctx.destination);
@@ -202,10 +213,9 @@ export class HospitalAudio {
       }
       setTimeout(()=>{
         mix.disconnect();
-        if(temporary)ctx.close().catch(()=>{});
-        else if(!this.enabled&&this.controlEpoch===epoch)ctx.suspend().catch(()=>{});
+        release();
       },720);
-    }).catch(()=>{if(temporary)ctx.close().catch(()=>{});});
+    }).catch(release);
   }
   coinStack(){if(!this.enabled||!this.ctx)return;this.tone(2100,.055,.065,'triangle');this.delay(()=>this.tone(3250,.035,.035,'sine'),18);this.noise(.025,.025,4200);}
   targetScream(person,position){
@@ -428,6 +438,6 @@ export class HospitalAudio {
     for(const node of this.ownedNodes)disconnect(node);this.ownedNodes.clear();
     this.dialogueBuffers.clear();this.dialogueSizes.clear();this.dialogueBytes=0;this.dialogueTakes.clear();this.clinicalBuffers.clear();this.paChimeBuffer=null;for(const key of Object.keys(this.samples))delete this.samples[key];
     const ctx=this.ctx;this.ctx=null;this.master=null;this.music=null;this.lowpass=null;this.droneGain=null;
-    try{this.disposePromise=Promise.resolve(ctx?.close()).catch(()=>{});}catch{this.disposePromise=Promise.resolve();}return this.disposePromise;
+    try{this.disposePromise=Promise.resolve(this.output?this.output.setActive(this,false):ctx?.close()).catch(()=>{});}catch{this.disposePromise=Promise.resolve();}return this.disposePromise;
   }
 }

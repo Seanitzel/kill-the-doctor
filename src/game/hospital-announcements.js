@@ -7,11 +7,11 @@ export const PAGE_NAMES=Object.freeze({
  india:['Arjun Sharma','Ananya Patel','Rohan Mehta','Priya Singh'],
  russia:['Dmitri Sokolov','Anna Petrova','Ivan Kuznetsov','Maria Volkova'],
  venezuela:['Alejandro Rojas','Valentina Pérez','Diego Mendoza','Isabella Torres'],
- america:['Jackson Williams','Olivia Johnson','Ethan Davis','Emma Wilson'],
+ america:['Michael Bennett','Olivia Johnson','Ethan Davis','Emma Wilson'],
  romania:['Mihai Popescu','Ioana Dumitrescu','Alexandru Stan','Elena Radu'],
  uganda:['Mugisha Kato','Sarah Namusoke','David Ssemanda','Grace Nankya'],
- england:['Michael Bennett','Sarah Collins','David Parker','Emily Carter'],
+ england:['Oliver Hughes','Sarah Collins','David Parker','Emily Carter'],
 });
-const original=PAGE_NAMES.england;
-export function patientPages(country,mode='story'){const names=PAGE_NAMES[country]||PAGE_NAMES.america;return PATIENT_PAGE_LINES.map((line,i)=>line.replace(original[i],names[i]));}
+export const ORIGINAL_PAGE_NAMES=PATIENT_PAGE_LINES.map(line=>line.split(',')[0]);
+export function patientPages(country,mode='story'){const names=PAGE_NAMES[country]||PAGE_NAMES.america;return PATIENT_PAGE_LINES.map((line,i)=>line.replace(ORIGINAL_PAGE_NAMES[i],names[i]));}
 export function isCountryPage(text){return Object.keys(PAGE_NAMES).some(id=>patientPages(id).includes(text));}

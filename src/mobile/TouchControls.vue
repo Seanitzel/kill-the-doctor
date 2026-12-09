@@ -16,8 +16,8 @@ function lightEnd(event){const dragged=torchGesture.end(event.pointerId);if(drag
 function lightKey(event){if(event.key==='ArrowUp'||event.key==='ArrowDown'){event.preventDefault();props.engine.setTorchBrightness((props.hud.flashlightBrightness||1)+(event.key==='ArrowUp'?.1:-.1));}}
 let firePointer=null,lastFire=null,moveOrigin=null;const moveGesture=new MoveGesture((f,s)=>props.engine?.setTouchMove(f,s));
 const lookGesture=new LookGesture({look:(x,y)=>props.engine.lookTouch(x,y),zoom:ratio=>props.engine.zoomTouch(ratio)});
-function move(event){event.preventDefault();const origin=moveOrigin;if(!origin)return;const v=moveGesture.move(event.pointerId,event.clientX-origin.x,event.clientY-origin.y,event);knob.value=v?{x:v.x,y:v.y}:moveGesture.pointer===null?{x:0,y:0}:knob.value;}
-function moveStart(event){event.preventDefault();if(moveGesture.start(event.pointerId,()=>event.currentTarget.setPointerCapture(event.pointerId))){const r=event.currentTarget.getBoundingClientRect();moveOrigin={x:r.left+r.width/2,y:r.top+r.height/2};move(event);}}
+function move(event){event.preventDefault();const origin=moveOrigin;if(!origin)return;const v=moveGesture.move(event.pointerId,event.clientX-origin.x,event.clientY-origin.y,event,origin.radius);knob.value=v?{x:v.x,y:v.y}:moveGesture.pointer===null?{x:0,y:0}:knob.value;}
+function moveStart(event){event.preventDefault();if(moveGesture.start(event.pointerId,()=>event.currentTarget.setPointerCapture(event.pointerId))){const r=event.currentTarget.getBoundingClientRect();moveOrigin={x:r.left+r.width/2,y:r.top+r.height/2,radius:Math.min(r.width,r.height)/2};move(event);}}
 function moveEnd(event){if(moveGesture.end(event.pointerId)){moveOrigin=null;knob.value={x:0,y:0};}}
 function touchStart(event){if(event.changedTouches?.length)moveGesture.trackTouch(event.changedTouches[0].identifier);}
 function touchRelease(event){if(moveGesture.releaseTouches(Array.from(event.changedTouches||[],t=>t.identifier),event.touches?.length||0)){moveOrigin=null;knob.value={x:0,y:0};}}

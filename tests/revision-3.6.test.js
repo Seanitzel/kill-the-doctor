@@ -14,8 +14,8 @@ test('phone opening holsters weapons and clears stale controls without pausing a
 });
 
 test('repeated phone and smoke cycles reuse fixed resources and dispose every owned resource exactly once',()=>{
- const root=new T.Group(),hand=new T.Object3D();hand.position.set(.2,1.3,.2);root.add(hand);const prop=new WaitBreak({root,hand});const arrays=prop.positions,geometry=prop.smokeGeometry,resources=new Set();prop.root.traverse(o=>{if(o.geometry)resources.add(o.geometry);if(o.material)resources.add(o.material);});let releases=0;resources.forEach(r=>r.addEventListener('dispose',()=>releases++));
- for(let i=0;i<500;i++){prop.update(true,i%2===0,i*.03);assert.equal(prop.positions,arrays);assert.equal(prop.smokeGeometry,geometry);assert.ok([...arrays].every(Number.isFinite));prop.update(false,false,i*.03);}
+ const root=new T.Group(),hand=new T.Object3D();hand.position.set(.2,1.3,.2);root.add(hand);const prop=new WaitBreak({root,hand});const arrays=prop.smoke.geometry.attributes.origin.array,geometry=prop.smoke.geometry,resources=new Set();prop.root.traverse(o=>{if(o.geometry)resources.add(o.geometry);if(o.material)resources.add(o.material);});let releases=0;resources.forEach(r=>r.addEventListener('dispose',()=>releases++));
+ for(let i=0;i<500;i++){prop.update(true,i%2===0,i*.03);assert.equal(prop.smoke.geometry.attributes.origin.array,arrays);assert.equal(prop.smoke.geometry,geometry);assert.ok([...arrays].every(Number.isFinite));prop.update(false,false,i*.03);}
  prop.update(true,true,1);assert.equal(prop.cigarette.visible,true);assert.equal(prop.phone.visible,false);prop.dispose();prop.dispose();prop.update(true,true,2);assert.equal(releases,resources.size);assert.equal(prop.root.parent,null);
 });
 

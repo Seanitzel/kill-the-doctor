@@ -486,16 +486,17 @@ export function applyAppearance(model, person, role = 'civilian', cache = irisCa
   if (/^#[\da-f]{6}$/i.test(person.eyes || '')) for(const mesh of meshes) if(mesh.material?.name.includes('Wolf3D_Eye')) {
     mesh.material.map=eyeTexture(mesh.material.map,person.eyes,cache,leases); mesh.material.color.set('#ffffff');mesh.material.needsUpdate=true;
   }
-  const top=find('Outfit_Top');
+  const top=find('Outfit_Top'),hair=find('Hair'),skin=find('Skin');
   const premium=PREMIUM_OUTFITS.find(o=>o.id===person.outfit);
+  if(person.refined&&skin){skin.material.roughness=.67;for(const mesh of meshes)if(mesh.material?.name.includes('Eye'))mesh.material.roughness=.24;}
+  const latex=role==='civilian'&&premium?.id==='latex';
+  if(latex)shapeFace(model,person,skin,meshes);
   if(role==='civilian'&&premium&&top)fitPremium(model,person,premium,{bonePoint,attachGeometry,clothMaterial,coordinates,reshape,inverseSkinMatrix,fitOutfit,fitSuitSleeves,fittedGlasses});
   else if(role==='civilian'&&top && ['jacket','tactical','suit'].includes(person.outfit))fitOutfit(model,top,person.outfit,person.accent || '#526778');
-  const hair=find('Hair'), skin=find('Skin');
   if(hair){const style=person.hairstyle||'original',hex=person.hair||'#342b25';if(['cropped','slick','ponytail','ponytail-front','ponytail-side'].includes(style))fitHair(model,hair,skin,style,hex);else if(['afro','braids','straight','curls-short','curls-long'].includes(style))extendedHair(model,hair,skin,style,hex);
     colorHair(hair,model,hex,person.highlights);model.traverse(object=>{if(object.userData.appearanceOwned&&/hair$|ponytail$/.test(object.name))colorHair(object,model,hex,person.highlights);});}
   if(premium&&premium.base!=='suit'){const neck=bonePoint(model,'Neck');model.traverse(o=>{if(o.isMesh&&(o.material?.name.includes('Hair')||o.userData.appearanceOwned&&/hair$|ponytail$/.test(o.name)))reshape(o,model,p=>{if(p.y<neck.y+.075)p.y=neck.y+.075+(p.y-(neck.y+.075))*.03;});});}
-  if(person.refined&&skin){skin.material.roughness=.67;for(const mesh of meshes)if(mesh.material?.name.includes('Eye'))mesh.material.roughness=.24;}
-  shapeFace(model,person,skin,meshes);
+  if(!latex)shapeFace(model,person,skin,meshes);
   if(role==='civilian'||['security','police'].includes(role)){const look=premium?.id==='black-tie'?{...person,glasses:false,sunglasses:true}:premium?.id==='biker'?{...person,glasses:false,sunglasses:false}:premium?.id==='shearling'?{...person,cap:false}:person;accessories(model,['security','police'].includes(role)?{cap:true,hairstyle:'cropped'}:look,skin,find('Glasses'),meshes);}
   if(['security','police'].includes(role)){fitSuitSleeves(model,top,clothMaterial('#253a50'));securityEquipment(model);for(const m of meshes)if(/Outfit_Top|Outfit_Bottom|Outfit_Footwear/.test(m.material?.name||'')){m.material.map=null;m.material.color.set(m.material.name.includes('Footwear')?'#10151b':m.material.name.includes('Bottom')?'#17212b':'#253a50');m.material.needsUpdate=true;}const chest=model.getObjectByName('Spine2');if(chest){const neck=bonePoint(model,'Neck'),g=new THREE.BoxGeometry(.10,.07,.012);g.translate(.11,neck.y-.17,.14);attachGeometry(model,chest,g,clothMaterial('#bcc4b3'),'KTD security shield');}}
   else if(role!=='civilian'&&person.glasses)fittedGlasses(model,skin,meshes.filter(mesh=>mesh.material?.name.includes('Wolf3D_Eye')));

@@ -498,7 +498,11 @@ export class GameEngine {
   checkAssignmentWeaponWitness(aiming=this.aiming,ray=null){
     const m=this.mission;
     if(m.type==='standard'||!m.weaponRequired||m.result)return false;
-    const witness=this.weaponWitness(false,n=>!n.hiddenDormant&&distance(n.pos,this.playerPos)<(m.challenge?.witnessRange||11));
+    // The operating team's separate alarm runs after input commits. A fleeing
+    // doctor crossing the reticle must never cancel that escape mid-frame.
+    const operatingAlarm=m.china&&this.floor===3&&(aiming||this.objectives?.china?.escape?.active);
+    const witness=this.weaponWitness(false,n=>!n.hiddenDormant&&!(operatingAlarm&&n.operationDoctor)&&
+      distance(n.pos,this.playerPos)<(m.challenge?.witnessRange||11));
     if(!witness)return false;
     if(aiming){
       ray??=this.aimRay();
@@ -716,8 +720,13 @@ export class GameEngine {
     else{this.cameraYaw+=Math.atan2(Math.sin(this.yaw-this.cameraYaw),Math.cos(this.yaw-this.cameraYaw))*(1-Math.exp(-dt*(aiming?28:12)));this.cameraBack+=(back-this.cameraBack)*(1-Math.exp(-dt*12));}
     const orbitYaw=this.cameraYaw,coverNormal=this.cover?.active?.kind==='wall'?this.cover.active.normal:null,side=coverNormal?(coverNormal.x*Math.cos(orbitYaw)-coverNormal.z*Math.sin(orbitYaw)>=0?shoulder:-shoulder):this.mobile?-shoulder:shoulder;
     const orbital=focus.clone().add(new THREE.Vector3(-Math.sin(orbitYaw)*this.cameraBack+Math.cos(orbitYaw)*side,desired.y-focus.y,-Math.cos(orbitYaw)*this.cameraBack-Math.sin(orbitYaw)*side));
-    const obstacles=this.cameraObstacles().filter(c=>!((this.floor===0&&(this.playerPos.z>34.5||this.playerPos.z< -25.5)||this.stairTravel||this.levels?.[this.floor]?.expanded&&this.playerPos.x< -28.5)&&c.minY===3.62));
-    const fraction=cameraFraction(focus,orbital,obstacles,.2);
+    const openCeiling=isOutsideHospital(this.floor,this.playerPos)||this.stairTravel||inStairwell(this.levels?.[this.floor],this.playerPos);
+    const obstacles=openCeiling?this.cameraObstacles().filter(c=>c.minY!==3.62):this.cameraObstacles();
+    // In landscape the corners of the near plane reach past the camera centre.
+    // Sweep enough clearance for the entire visible frame along perimeter walls.
+    const halfHeight=this.camera.near*Math.tan(THREE.MathUtils.degToRad(this.camera.fov*.5));
+    const clearance=Math.max(.2,halfHeight*Math.hypot(1,this.camera.aspect));
+    const fraction=cameraFraction(focus,orbital,obstacles,clearance);
     // Contract immediately against geometry. Recover gently once space is clear.
     this.cameraClearance=snap?fraction:Math.min(fraction,(this.cameraClearance??fraction)+(1-Math.exp(-dt*6))*.12);
     this.camera.position.copy(focus).lerp(orbital,this.cameraClearance);

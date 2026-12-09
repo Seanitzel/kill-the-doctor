@@ -39,7 +39,7 @@ export function fitLatexSuit(model,{hips,neck,shoulder,point,skin,coordinates,sk
     const bust=Math.exp(-sq((y-shoulder.y+.123)/.083));
     const pair=Math.exp(-sq((x-.067)/.046))+Math.exp(-sq((x+.067)/.046));
     const sternum=Math.exp(-sq(x/.031));
-    const z=center+Math.sin(angle)*(depth+offset)+front*bust*(.067*pair-.012*sternum);
+    const z=center+Math.sin(angle)*(depth+offset)+front*bust*(.089*pair-.014*sternum);
     const hipHeight=(1-T.MathUtils.smoothstep(y,join,hips.y+.035))*.041*Math.abs(Math.cos(angle));
     return [x,y+hipHeight,z];
   }
@@ -169,6 +169,7 @@ export function fitLatexSuit(model,{hips,neck,shoulder,point,skin,coordinates,sk
   const body=meshData(),points=coordinates(skin,model).points,neckUV=skin.geometry.getAttribute('uv');
   const skinIndices=skin.geometry.getAttribute('skinIndex'),skinWeights=skin.geometry.getAttribute('skinWeight');
   const rim=neckRim(skin,points).map(i=>({
+    normal:new T.Vector3().fromBufferAttribute(skin.geometry.attributes.normal,i).normalize(),
     p:points[i],uv:[neckUV.getX(i),neckUV.getY(i)],
     angle:Math.PI*2+Math.atan2(points[i].z-(neck.z+.011),points[i].x),
     weights:[0,1,2,3].map(j=>[skin.skeleton.bones[skinIndices.getComponent(i,j)].name,skinWeights.getComponent(i,j)]),
@@ -198,20 +199,21 @@ export function fitLatexSuit(model,{hips,neck,shoulder,point,skin,coordinates,sk
   }
   const bodyGeometry=body.geometry();
   bodyGeometry.setAttribute('uv',new T.Float32BufferAttribute(uv,2));
-  skinned(bodyGeometry,(_,i)=>body.vertexWeights[i],skin.material.clone(),'open neckline skin');
-
-  const binding=mat('#191b20',{roughness:.3}),metal=mat('#747982',{metalness:.64,roughness:.33});
-  for(const side of [-1,1]){
-    const edge=meshData();
-    previous=null;
-    for(let row=0;row<=steps;row++){
-      const t=.26+.74*row/steps,gap=frontGap(t),ring=[];
-      for(const band of [0,.029,.058])ring.push(edge.point(contour(t,Math.PI/2+side*(gap+.023+band),.002)));
-      if(previous)edge.bridge(...(side>0?[previous,ring]:[ring,previous]));
-      previous=ring;
+  const chest=skinned(bodyGeometry,(_,i)=>body.vertexWeights[i],skin.material.clone(),'open neckline skin');
+  // Both meshes use the avatar's bind space. Match the authored neck normals
+  // at the join, then blend back to the chest surface over its upper rows.
+  const normals=chest.geometry.attributes.normal,normal=new T.Vector3();
+  for(let row=0;row<=steps;row++){
+    const mix=T.MathUtils.smoothstep(row/steps,.77,1);
+    if(!mix)continue;
+    for(let col=0;col<rim.length;col++){
+      const index=row*rim.length+col;
+      normal.fromBufferAttribute(normals,index).lerp(rim[col].normal,mix).normalize();
+      normals.setXYZ(index,normal.x,normal.y,normal.z);
     }
-    skinned(edge.geometry(),(_,i)=>edge.vertexWeights[i],binding,'open V zipper tape');
   }
+
+  const metal=mat('#747982',{metalness:.64,roughness:.33});
   const zipper=meshData();
   for(let tooth=0;tooth<61;tooth++){
     const t=.28+tooth*.01165,gap=frontGap(t);

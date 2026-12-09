@@ -10,6 +10,7 @@ import {HospitalLife} from '../src/game/atmosphere.js';
 import {countryVoice} from '../src/game/country-voices.js';
 import pidgin from '../src/game/nigeria-dialogue.json' with {type:'json'};
 import recordings from '../src/game/nigeria-voice-manifest.json' with {type:'json'};
+import {PATIENT_PAGE_LINES} from '../src/game/dialogue-v25.js';
 import {patientPages} from '../src/game/hospital-announcements.js';
 
 test('entering the French target room starts the visible appointment without a rota or notice',()=>{
@@ -105,7 +106,7 @@ test('a witnessed draw aimed at an unobstructed operating doctor stays legitimat
 });
 
 test('all Nigerian Pidgin dialogue selects a checked Replicate clip for each doctor or patient gender',()=>{
- const text=[...Object.keys(pidgin).filter(line=>!patientPages('england').includes(line)),...patientPages('nigeria')];
+ const text=[...Object.keys(pidgin).filter(line=>!PATIENT_PAGE_LINES.includes(line)),...patientPages('nigeria')];
  const used=new Set();
  for(const gender of ['female','male'])for(const line of text){
    const take=countryVoice(line,{gender,voiceCountry:'nigeria',voicePlayMode:'story'});

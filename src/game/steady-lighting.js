@@ -21,6 +21,18 @@ export class SteadyLighting {
    let lights=T.ShaderChunk.lights_fragment_begin.replace('SpotLight spotLight;','SpotLight spotLight; float ktdShadowMatch;');
    lights=lights.replace('pointLight = pointLights[ i ];',`pointLight = pointLights[ i ];
    if(ktdSteady>.5 && UNROLLED_LOOP_INDEX < ${self.ranks}){pointLight.position=(viewMatrix*vec4(ktdFixedFixture(float(UNROLLED_LOOP_INDEX)),1.0)).xyz;pointLight.color*=ktdFixtureBudget;}`);
+   if(m.userData.architecturalFinish){
+    // The avatar fill has no physical fixture. Keep its diffuse contribution
+    // and omit only its moving specular highlight on architectural finishes.
+    shader.uniforms.ktdAvatarFill={value:self.e.rim.position};
+    shader.fragmentShader='uniform vec3 ktdAvatarFill;\n'+shader.fragmentShader;
+    lights=lights.replace(/RE_Direct\([^;]+;/,call=>`{
+     vec3 priorSpecular=reflectedLight.directSpecular;
+     ${call}
+     if(distance(pointLight.position,(viewMatrix*vec4(ktdAvatarFill,1.0)).xyz)<.001)
+       reflectedLight.directSpecular=priorSpecular;
+    }`);
+   }
    // The shadow-casting ceiling spotlight is first; the handheld torch is left
    // untouched. Its shadow map remains useful in the player's nearby region.
    lights=lights.replace('spotLight = spotLights[ i ];',`spotLight = spotLights[ i ];
@@ -28,7 +40,7 @@ export class SteadyLighting {
    if(ktdSteady>.5 && UNROLLED_LOOP_INDEX==0){vec3 fixedPosition=(viewMatrix*vec4(ktdFixedFixture(0.0),1.0)).xyz;ktdShadowMatch=1.0-step(.1,distance(fixedPosition,spotLight.position));spotLight.color*=ktdSpotBudget;spotLight.position=fixedPosition;spotLight.direction=normalize((viewMatrix*vec4(0.0,1.0,0.0,0.0)).xyz);}`);
    lights=lights.replace('( directLight.visible && receiveShadow ) ? getShadow( spotShadowMap[ i ]','( directLight.visible && receiveShadow && ktdShadowMatch>.5 ) ? getShadow( spotShadowMap[ i ]');
    shader.fragmentShader=shader.fragmentShader.replace('#include <lights_fragment_begin>',lights);
-  };m.customProgramCacheKey=()=>key.call(m)+'-fixed-fixture-field-v1';m.needsUpdate=true;}});}
+  };m.customProgramCacheKey=()=>key.call(m)+'-fixed-fixture-field-v1'+(m.userData.architecturalFinish?'-surface':'');m.needsUpdate=true;}});}
  update(enabled,floor){this.on.value=enabled?1:0;this.map.value=this.maps[floor]||this.maps[0];}
  dispose(){for(const [m,p]of this.entries){m.removeEventListener('dispose',p.retire);m.onBeforeCompile=p.compile;m.customProgramCacheKey=p.key;m.needsUpdate=true;}this.entries.clear();for(const t of this.maps)t.dispose();this.maps=[];this.on.value=0;this.e=null;}
 }

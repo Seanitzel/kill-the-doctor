@@ -12,6 +12,13 @@ export function addStairwell(group, batch, m, layout) {
   const base = new T.Group();
   base.name = "Public stairwell connecting public floors";
   group.add(base);
+  const railHeight=.98;
+  const rail=(a,b)=>{
+    const start=new T.Vector3(...a),end=new T.Vector3(...b),delta=end.clone().sub(start);
+    const bar=mesh('cylinder',m.steel,[.034,delta.length()+.05,.034],start.lerp(end,.5).toArray(),base);
+    bar.quaternion.setFromUnitVectors(new T.Vector3(0,1,0),delta.normalize());
+  };
+  const post=(x,y,z)=>batch.box(m.steel,x,y+railHeight/2,z,.045,railHeight,.045);
   const flight = (offset) => {
     for (let i = 0; i < 10; i++) {
       cameraBox(-30,offset+.09+i*.18,-18-i*.4,2.05,.18,.42);cameraBox(-33,offset+1.89+i*.18,-21.6+i*.4,2.05,.18,.42);
@@ -35,13 +42,7 @@ export function addStairwell(group, batch, m, layout) {
       );
     }
     batch.box(m.floor, -31.5, offset + 1.72, -22.2, 5.1, 0.16, 1);cameraBox(-31.5,offset+1.72,-22.2,5.1,.16,1);
-    const firstZ=-17.79,lastZ=-21.81,landingZ=-22.68,railHeight=.98;
-    const rail=(a,b)=>{
-      const start=new T.Vector3(...a),end=new T.Vector3(...b),delta=end.clone().sub(start);
-      const bar=mesh('cylinder',m.steel,[.034,delta.length()+.05,.034],start.lerp(end,.5).toArray(),base);
-      bar.quaternion.setFromUnitVectors(new T.Vector3(0,1,0),delta.normalize());
-    };
-    const post=(x,y,z)=>batch.box(m.steel,x,y+railHeight/2,z,.045,railHeight,.045);
+    const firstZ=-17.79,lastZ=-21.81,landingZ=-22.68;
     for(const [x,upper] of [[-34,true],[-32,true],[-31,false],[-29,false]]){
       const firstY=offset+(upper?3.6:0),lastY=offset+1.8;
       rail([x,firstY+railHeight,firstZ],[x,lastY+railHeight,lastZ]);
@@ -59,6 +60,21 @@ export function addStairwell(group, batch, m, layout) {
     rail([-32,offset+1.8+railHeight,lastZ],[-31,offset+1.8+railHeight,lastZ]);
     post(-31.5,offset+1.8,landingZ);
   };
+  // The door landing fronts both flight mouths. At either terminal floor
+  // the unused mouth is an exposed edge, as are the gaps beside the flights.
+  const lip=-17.79,edges=[];
+  const guard=(a,b)=>{
+    edges.push([a,b]);
+    for(const h of [.49,railHeight])rail([a,h,lip],[b,h,lip]);
+    const bays=Math.ceil((b-a)/.95);
+    for(let i=0;i<=bays;i++)post(T.MathUtils.lerp(a,b,i/bays),0,lip);
+  };
+  if(down||up){
+    if(down)guard(-34.5,-34);
+    guard(down?-32:-34.5,up?-31:-28.5);
+    if(up)guard(-29,-28.5);
+    base.userData.landingGuards=edges;
+  }
   if (up) flight(0);
   // Ordinary floor movement stops at the stair lip. The stair links move the
   // player along both flights and their landing at the correct elevations.

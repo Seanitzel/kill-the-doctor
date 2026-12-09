@@ -1,7 +1,7 @@
 import {storyVoice} from './story-voices.js';
 import pidgin from './nigeria-dialogue.json' with {type:'json'};
 import nigeriaVoices from './nigeria-voice-manifest.json' with {type:'json'};
-import {PAGE_NAMES} from './hospital-announcements.js';
+import {PAGE_NAMES,ORIGINAL_PAGE_NAMES} from './hospital-announcements.js';
 import manifest from './country-voice-manifest.json' with {type:'json'};
 import {dialogueKey,CONVERSATIONS,PATIENT_PAIN_LINES,CLINICAL_CONVERSATIONS} from './life-rules.js';
 import {countryPatientLine} from './country-dialogue.js';
@@ -20,7 +20,7 @@ export function resolveCountryVoice(bank,text,person={}){
 }
 const pageNames=PAGE_NAMES.nigeria;
 export function nigerianCaption(text){
- const original=PAGE_NAMES.england;
+ const original=ORIGINAL_PAGE_NAMES;
  const index=pageNames.findIndex(name=>text.startsWith(name+','));
  if(index>=0){
    const name=original[index],caption=pidgin[text.replace(pageNames[index],name)];

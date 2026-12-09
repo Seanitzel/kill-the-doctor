@@ -1,4 +1,4 @@
-import test from 'node:test';import assert from 'node:assert/strict';import fs from 'node:fs';import crypto from 'node:crypto';import * as T from 'three';
+import test from 'node:test';import assert from 'node:assert/strict';import * as T from 'three';
 import {hospitalSim,disposeSim,withCanvas} from './helpers/hospital-sim.js';
 import {Mission,defaultSave} from '../src/game/mission.js';import {COUNTRIES,migrateInternational,pendingFlight} from '../src/game/international.js';import {prepareAssignment} from '../src/game/assignment.js';
 import {HospitalIncidents} from '../src/game/incidents.js';import {AntidoteStations} from '../src/game/antidotes.js';import {GameEngine} from '../src/game/engine.js';
@@ -37,4 +37,12 @@ test('the actual rifle shot traverses an office pane, while pistol fire, its met
 
 
 
-test('Preserve the 3.35 shoulder camera implementation exactly',()=>{const source=fs.readFileSync(new URL('../src/game/engine.js',import.meta.url),'utf8');const part=source.slice(source.indexOf('  updateCamera(dt, snap = false) {'),source.indexOf('  updateTorch(){',source.indexOf('  updateCamera(dt, snap = false) {'))).replace("const orbitYaw=this.cameraYaw,coverNormal=this.cover?.active?.kind==='wall'?this.cover.active.normal:null,side=coverNormal?(coverNormal.x*Math.cos(orbitYaw)-coverNormal.z*Math.sin(orbitYaw)>=0?shoulder:-shoulder):this.mobile?-shoulder:shoulder;","const orbitYaw=this.cameraYaw,side=this.mobile?-shoulder:shoulder;");assert.equal(crypto.createHash('sha256').update(part).digest('hex'),'d9c44c576afe522babcf3210db3ba97682b2cf68d2b0410fa66aa002ef1de06d');});
+test('the unobstructed shoulder camera keeps its established laptop and phone framing',()=>{
+ const e=Object.create(GameEngine.prototype);
+ Object.assign(e,{floor:0,playerPos:new T.Vector3(),player:{root:new T.Group()},camera:new T.PerspectiveCamera(60,2,.08,90),
+   cameraObstacles:()=>[],updateTorch(){},rim:{position:new T.Vector3()},yaw:0,pitch:0,mission:{state:'investigate'}});
+ for(const [mobile,x,y,z] of [[false,.62,2.32,-3.25],[true,-.95,1.85,-4.8]]){
+  e.mobile=mobile;e.updateCamera(1/60,true);
+  assert.ok(e.camera.position.distanceTo(new T.Vector3(x,y,z))<1e-8);
+ }
+});

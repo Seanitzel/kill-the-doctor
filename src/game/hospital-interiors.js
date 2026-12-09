@@ -16,9 +16,33 @@ export const INTERIORS=Object.freeze({
  uganda:{ceilingColor:'#987c5b',ceilingGrout:'#735f48',lowerHeight:2.0,wall:'#e7ddbf',lower:'#c5ab46',floor:'#b9ab89',grout:'#9b8f71',accent:'#8d824c',chair:'#8c896c',metal:'#9b9784',wood:'#8c7956',worn:true,style:'Ugandan yellow and cream wards'},
 });
 export function interiorFor(mission){return (mission?.playMode==='story'||mission?.playMode==='freestyle'&&!mission.country?.default)&&!mission.terror&&mission.mode!=='terror'?INTERIORS[mission.country?.id]||null:null;}
+// Finish values apply to the architectural surfaces only. The fixture field,
+// exposure, emissive panels and diffuse colours are shared with the original scene.
+const floorRoughness={america:.69,england:.72,russia:.68,romania:.48,france:.75};
+function finishReflections(materials,country){
+ const roughness=floorRoughness[country];
+ if(!roughness)return;
+ materials.floor.roughness=roughness;
+ materials.floor.metalness=0;
+ for(const wall of [materials.wall,materials.lowerWall])if(wall)wall.roughness=.9;
+ // The side windows are architectural walls too. Untinted dielectric highlights
+ // read as glass while the frosted lower panels scatter the same fixture light.
+ if(materials.hallGlass){materials.hallGlass.roughness=.38;materials.hallGlass.metalness=0;}
+ for(const surface of [materials.floor,materials.wall,materials.lowerWall,materials.hallGlass,materials.hallFrost]){
+  if(surface)surface.userData.architecturalFinish=true;
+ }
+}
 // Own only clones and newly created maps; the default pool survives mode switches.
 export function createInterior(base,mission){
- const profile=interiorFor(mission);if(!profile)return null;
+ const profile=interiorFor(mission);
+ if(!profile){
+  if(mission?.country?.id!=='england'||mission.terror||mission.mode==='terror'||
+    !['story','freestyle'].includes(mission.playMode))return null;
+  const floor=base.floor.clone(),wall=base.wall.clone(),materials={...base,floor,wall};
+  finishReflections(materials,'england');
+  let disposed=false;
+  return {profile:null,materials,dispose(){if(!disposed){disposed=true;floor.dispose();wall.dispose();}}};
+ }
  const materials=Object.fromEntries(Object.entries(base).map(([key,value])=>[key,value.clone()])),maps=[];
  materials.wall.color.set(profile.wall);materials.stripe.color.set(profile.accent);materials.blue.color.set(profile.accent);materials.trim.color.set(profile.accent).multiplyScalar(.48);materials.chair.color.set(profile.chair);materials.steel.color.set(profile.metal);materials.wood.color.set(profile.wood);materials.linen.color.set(profile.worn?'#c9c3a6':'#e4e9e5');
  if(profile.glassHalls||profile.glassEnds){materials.hallGlass=new T.MeshStandardMaterial({color:'#badbe2',transparent:true,opacity:.23,roughness:.2,metalness:.08,depthWrite:false});materials.hallFrost=new T.MeshStandardMaterial({color:'#d9e7e8',transparent:true,opacity:.74,roughness:.85,depthWrite:false});}
@@ -27,6 +51,7 @@ export function createInterior(base,mission){
  if(profile.plainCeiling){materials.ceiling.map=null;materials.ceiling.color.set(profile.plainCeiling);}
  else if(profile.ceiling||profile.ceilingColor){const ceiling=finishTexture(profile,true);maps.push(ceiling);materials.ceiling.map=ceiling;materials.ceiling.color.set('#ffffff');}
  if(profile.country==='romania'||mission.country.id==='romania'){materials.ceiling.metalness=.38;materials.ceiling.roughness=.3;materials.ceiling.emissive?.set('#78561c');materials.ceiling.emissiveIntensity=.13;}
+ finishReflections(materials,mission.country.id);
  const art=interiorArt(materials,mission.country.id,maps);
  materials.light.emissive?.set(mission.country.id==='romania'?'#ffe3b5':profile.worn?'#f4e7ce':'#d5e9f4');
  let disposed=false;return{loadArt:art.load,profile:{...profile,country:mission.country.id},materials,dispose(){if(disposed)return;disposed=true;art.dispose();for(const map of maps)map.dispose();for(const value of Object.values(materials))value.dispose();}};

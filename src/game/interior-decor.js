@@ -38,7 +38,12 @@ export function nigerianGalleryPlan(layout){
   for(const [slot,z]of [-18,-12,0,6,12].entries()){
    const face=bays.find(f=>f.wall.z===z);
    if(!face)continue;
-   const newSlot=[-12,0,12].indexOf(z),painting=newSlot>=0?NIGERIAN_FAMILY_ART[2+floor*6+side*3+newSlot]:NIGERIAN_PAINTINGS[floor*4+side*2+(z===6?1:0)];
+   const familySlot=[-12,0,12].indexOf(z);
+   // Expanded Freeplay repeats the gallery on extra floors. The first two
+   // family paintings belong to the entrance and stay out of the rotation.
+   const painting=familySlot>=0
+     ?NIGERIAN_FAMILY_ART[2+(floor*6+side*3+familySlot)%(NIGERIAN_FAMILY_ART.length-2)]
+     :NIGERIAN_PAINTINGS[(floor*4+side*2+Number(z===6))%NIGERIAN_PAINTINGS.length];
    const hallway=side===0?'west-end':'east-end';
    // Each solid bay carries one aligned display. Offset in wall space so
    // the picture and its artifact share a consistent gap on both corridors.
@@ -73,9 +78,8 @@ export function addCountryDecor(group,batch,m,layout,profile,{colliders=[]}={}){
  const faces=hallWallFaces(layout);
  if(profile.country==='nigeria'){
   m.artIndigo||=new T.MeshStandardMaterial({color:'#263d62',roughness:.95});
-  // Curated galleries occupy the two far side corridors, with a separate
-  // pair of family pictures at the marked entrance walls. Each painting
-  // appears once in the hospital alongside a domestic artifact.
+  // Galleries occupy the two far side corridors, with a separate pair of
+  // family pictures at the marked entrance walls.
   group.userData.nigerianGallery=[];
   if(layout.floor===0)for(const [i,face]of entranceFaces(layout).entries()){const painting=NIGERIAN_FAMILY_ART[i],root=panel(group,m,face,1.6,1.2,'Nigerian entrance family painting',m[painting[0]]);root.userData.artwork=painting[1];batch.addObject(root);}
   for(const item of nigerianGalleryPlan(layout)){

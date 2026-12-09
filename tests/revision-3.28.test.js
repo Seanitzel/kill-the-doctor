@@ -45,6 +45,17 @@ test('Nigerian artwork appears only on the two outermost corridor walls, alterna
  assert.deepEqual(nigerianGalleryPlan(makeLayout(3,1)),[]);
 });
 
+test('expanded Nigerian Freeplay assigns real paintings to both extra floors',()=>{
+ const entrancePaintings=new Set(NIGERIAN_FAMILY_ART.slice(0,2));
+ for(const floor of [4,5]){
+  const paintings=nigerianGalleryPlan(makeLayout(floor,1,true))
+    .filter(item=>item.kind==='painting').map(item=>item.painting);
+  assert.ok(paintings.length>0);
+  assert.ok(paintings.every(painting=>painting&&!entrancePaintings.has(painting)));
+  assert.equal(new Set(paintings).size,paintings.length);
+ }
+});
+
 test('Romanian floral geometry cannot cover an office window opening on any public floor',()=>{
  for(const floor of [0,1,2,4,5]){
   const a=hospital('romania',floor);

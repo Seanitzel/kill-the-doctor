@@ -16,6 +16,27 @@ test('five male and five female premiums have distinct rigged garments, correct 
 });
 
 
+test('the latex zipper reveals the connected avatar skin and the purse strap sits outside the opening',async()=>{
+ const source=await realModel('alex'),assets=assetsFor('female',source);
+ const outfit=makePlayer(assets,'female',{...defaultAppearance(CHARACTERS[1]),outfit:'latex',skin:'#ae7e5c',purse:true});
+ try{
+  const original=source.getObjectByName('mesh_3'),skin=outfit.model.getObjectByName('mesh_3');
+  const originalCount=original.geometry.attributes.position.count;
+  const {position,neckSkinBlend}=skin.geometry.attributes;
+  assert.ok(position.count>originalCount);
+  assert.equal(neckSkinBlend.count,position.count);
+  assert.equal(neckSkinBlend.getX(position.count-1),1);
+  assert.equal(skin.material.color.getHexString(),'ae7e5c');
+  const triangles=skin.geometry.index.array;
+  assert.ok([...triangles].slice(original.geometry.index.count).some(index=>index<originalCount),
+    'the extended chest reuses the original neck rim indices');
+  outfit.root.updateMatrixWorld(true);
+  const strap=new T.Box3().setFromObject(outfit.model.getObjectByName('KTD purse strap'),true);
+  assert.ok(strap.min.x>.10,'the purse strap stays on its own shoulder');
+ }finally{outfit.dispose();disposeCharacterAssets(assets);}
+});
+
+
 test('shoe colors persist independently through save, custom slots and gender changes; old paid collections migrate',()=>{
  const s=defaultSave();s.appearance.pants='#123456';s.appearance.shoes='#eeccb2';s.coins=1000;assert.ok(purchaseOutfit(s,'black-tie'));const next=readSave({getItem:()=>JSON.stringify(s)});assert.equal(next.appearance.pants,'#123456');assert.equal(next.appearance.shoes,'#eeccb2');assert.equal(normalizeAppearance({gender:'female',outfit:'black-tie'}).outfit,'casual');const old=readSave({getItem:()=>JSON.stringify({...s,ownedOutfits:['nocturne'],appearance:{outfit:'nocturne',gender:'male'}})});assert.ok(old.ownedOutfits.includes('black-tie'));assert.ok(old.ownedOutfits.includes('navy-pantsuit'));assert.equal(profileFor(old).outfit,'black-tie');
 });

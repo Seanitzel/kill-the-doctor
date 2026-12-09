@@ -3,6 +3,15 @@ import {OutputPass} from 'three/addons/postprocessing/OutputPass.js';
 import {ShaderPass} from 'three/addons/postprocessing/ShaderPass.js';
 import {FXAAShader} from 'three/addons/shaders/FXAAShader.js';
 
+// Keep FXAA's edge search while reducing the subpixel blend that softens fine
+// surface detail at phone resolutions.
+const phoneFXAA={
+  ...FXAAShader,
+  fragmentShader:FXAAShader.fragmentShader
+    .replace('float _ContrastThreshold = 0.0312;', 'float _ContrastThreshold = 0.045;')
+    .replace('float _SubpixelBlending = 1.0;', 'float _SubpixelBlending = 0.17;'),
+};
+
 // Standard Three pass order: linear HDR scene -> tone mapping/sRGB -> FXAA.
 // Two owned targets; optional scene samples are explicitly capped at two.
 export function boundedSamples(renderer,type){
@@ -18,7 +27,7 @@ export class MobileSmoothing {
     this.sampleLimit=multisample?boundedSamples(renderer,this.sceneTarget.texture.type):0;this.sceneTarget.samples=this.sampleLimit;this.sceneTarget.resolveDepthBuffer=false;
     this.colorTarget = new WebGLRenderTarget(1, 1, {depthBuffer: false, stencilBuffer: false, samples: 0});
     this.output = new OutputPass();
-    this.fxaa = new ShaderPass(FXAAShader);
+    this.fxaa = new ShaderPass(phoneFXAA);
     this.fxaa.renderToScreen = true;
     this.fxaa.material.toneMapped = false;
     this.size = new Vector2();

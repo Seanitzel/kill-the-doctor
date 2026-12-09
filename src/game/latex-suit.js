@@ -19,7 +19,7 @@ function neckRim(skin,points){
   return [...rim.values()];
 }
 
-export function fitLatexSuit(model,{hips,neck,shoulder,point,skin,coordinates,skinned,mat,fabric}){
+export function fitLatexSuit(model,{hips,neck,shoulder,point,skin,coordinates,inverseSkinMatrix,skinned,mat,fabric}){
   const thigh={Left:point(model,'LeftUpLeg'),Right:point(model,'RightUpLeg')};
   const join=hips.y-.088,zipStop=shoulder.y-.205,collar=neck.y-.018;
   const rows=[
@@ -37,16 +37,16 @@ export function fitLatexSuit(model,{hips,neck,shoulder,point,skin,coordinates,sk
     const {x:y,y:radius}=radialCurve.getPoint(t),depth=depthCurve.getPoint(t).y,center=centerCurve.getPoint(t).y;
     const x=Math.cos(angle)*(radius+offset),front=Math.max(0,Math.sin(angle));
     const bust=Math.exp(-sq((y-shoulder.y+.123)/.083));
-    const pair=Math.exp(-sq((x-.067)/.046))+Math.exp(-sq((x+.067)/.046));
-    const sternum=Math.exp(-sq(x/.031));
-    const z=center+Math.sin(angle)*(depth+offset)+front*bust*(.089*pair-.014*sternum);
+    const pair=Math.exp(-sq((x-.064)/.048))+Math.exp(-sq((x+.064)/.048));
+    const sternum=Math.exp(-sq(x/.023));
+    const z=center+Math.sin(angle)*(depth+offset)+front*bust*(.102*pair-.021*sternum);
     const hipHeight=(1-T.MathUtils.smoothstep(y,join,hips.y+.035))*.041*Math.abs(Math.cos(angle));
     return [x,y+hipHeight,z];
   }
   function frontGap(t){
     const {x:y,y:radius}=radialCurve.getPoint(t);
     const opening=T.MathUtils.clamp((y-zipStop)/(collar-zipStop),0,1);
-    const width=.103*opening**.74-.045*opening**3;
+    const width=.087*T.MathUtils.smoothstep(opening,0,.64)-.036*T.MathUtils.smoothstep(opening,.62,1);
     return Math.asin(T.MathUtils.clamp(width/radius,0,.94));
   }
   function weights(p){
@@ -164,66 +164,150 @@ export function fitLatexSuit(model,{hips,neck,shoulder,point,skin,coordinates,sk
   const bodysuit=skinned(suit.geometry(),(_,i)=>suit.vertexWeights[i],fabric,'continuous latex bodysuit');
   bodysuit.userData.connectedHips=true;
 
-  // Blend the chest up to the avatar's own neck rim. The rim supplies both
-  // the unmodified skin texture coordinates and the original skin weights.
-  const body=meshData(),points=coordinates(skin,model).points,neckUV=skin.geometry.getAttribute('uv');
-  const skinIndices=skin.geometry.getAttribute('skinIndex'),skinWeights=skin.geometry.getAttribute('skinWeight');
-  const rim=neckRim(skin,points).map(i=>({
-    normal:new T.Vector3().fromBufferAttribute(skin.geometry.attributes.normal,i).normalize(),
-    p:points[i],uv:[neckUV.getX(i),neckUV.getY(i)],
-    angle:Math.PI*2+Math.atan2(points[i].z-(neck.z+.011),points[i].x),
-    weights:[0,1,2,3].map(j=>[skin.skeleton.bones[skinIndices.getComponent(i,j)].name,skinWeights.getComponent(i,j)]),
-  })).sort((a,b)=>a.angle-b.angle);
-  const uv=[],necklineStart=.77;
-  previous=null;
-  for(let row=0;row<=steps;row++){
-    const t=.41+.59*row/steps,ring=[];
-    for(const {p,angle,uv:uvPoint,weights:nativeWeights} of rim){
-      let v=contour(t,angle,-.005);
-      const match=T.MathUtils.smoothstep(t,necklineStart,1);
-      if(t>necklineStart){
-        const start=new T.Vector3(...contour(necklineStart,angle,-.005));
-        const before=new T.Vector3(...contour(necklineStart-.015,angle,-.005));
-        const first=start.clone().addScaledVector(start.clone().sub(before),(1-necklineStart)/.045);
-        const last=p.clone().add(new T.Vector3(0,-.022,0));
-        v=new T.CubicBezierCurve3(start,first,last,p).getPoint((t-necklineStart)/(1-necklineStart)).toArray();
-      }
-      const bind=new Map(weights(new T.Vector3(...v)).map(([bone,weight])=>[bone,weight*(1-match)]));
-      for(const [bone,weight] of nativeWeights)if(weight>0)bind.set(bone,(bind.get(bone)||0)+weight*match);
-      ring.push(body.point(v,[...bind].sort((a,b)=>b[1]-a[1]).slice(0,4)));
-      uv.push(...uvPoint);
-    }
-    ring.push(ring[0]);
-    if(previous)body.bridge(previous,ring);
-    previous=ring;
-  }
-  const bodyGeometry=body.geometry();
-  bodyGeometry.setAttribute('uv',new T.Float32BufferAttribute(uv,2));
-  const chest=skinned(bodyGeometry,(_,i)=>body.vertexWeights[i],skin.material.clone(),'open neckline skin');
-  // Both meshes use the avatar's bind space. Match the authored neck normals
-  // at the join, then blend back to the chest surface over its upper rows.
-  const normals=chest.geometry.attributes.normal,normal=new T.Vector3();
-  for(let row=0;row<=steps;row++){
-    const mix=T.MathUtils.smoothstep(row/steps,.77,1);
-    if(!mix)continue;
-    for(let col=0;col<rim.length;col++){
-      const index=row*rim.length+col;
-      normal.fromBufferAttribute(normals,index).lerp(rim[col].normal,mix).normalize();
-      normals.setXYZ(index,normal.x,normal.y,normal.z);
-    }
-  }
+  extendNeckSkin(model,skin,neck,{coordinates,inverseSkinMatrix,contour,weights,steps});
 
   const metal=mat('#747982',{metalness:.64,roughness:.33});
   const zipper=meshData();
   for(let tooth=0;tooth<61;tooth++){
-    const t=.28+tooth*.01165,gap=frontGap(t);
+    const t=.30+tooth*.0113;
     for(const side of [-1,1]){
-      const band=gap+.026,rings=[];
+      const rings=[];
       for(const at of [t,t+.0038]){
-        rings.push([-.013,.023].map(a=>zipper.point(contour(at,Math.PI/2+side*(band+a),.004))));
+        const edge=frontGap(at);
+        rings.push([.01,.033].map(a=>zipper.point(contour(at,Math.PI/2+side*(edge+a),.0024))));
       }
       zipper.bridge(...(side>0?rings:rings.reverse()));
     }
   }
   skinned(zipper.geometry(),(_,i)=>zipper.vertexWeights[i],metal,'zipper teeth');
+}
+
+// Extend the avatar's original indexed skin through the opening. The original
+// neck rim becomes the last row of the chest, with the same joints and normals.
+function extendNeckSkin(model,skin,neck,{coordinates,inverseSkinMatrix,contour,weights,steps}){
+  const {points,matrix}=coordinates(skin,model),source=skin.geometry;
+  const {position,normal,uv,skinIndex,skinWeight}=source.attributes,count=position.count;
+  const rim=neckRim(skin,points).map(index=>({
+    index,
+    point:points[index],
+    angle:Math.atan2(points[index].z-neck.z-.011,points[index].x-neck.x),
+  })).sort((a,b)=>a.angle-b.angle);
+  if(rim.length<3)return;
+
+  const positions=[],originalNormals=[],texcoords=[],joints=[],influences=[],skinBlend=[],indices=Array.from(source.index.array);
+  const lowerNeck=Math.min(...rim.map(item=>item.point.y));
+  // The GLB atlas paints part of the stock shirt onto the base of the neck.
+  // Blend that part to a clean sample of the avatar's own front-neck albedo.
+  const sample=points.reduce((best,p,index)=>{
+    const score=p.z-2*Math.abs(p.x-neck.x)-4*Math.abs(p.y-lowerNeck-.067);
+    return score>best.score?{index,score}:best;
+  },{index:0,score:-Infinity});
+  const cleanUV=new T.Vector2().fromBufferAttribute(uv,sample.index);
+  for(let i=0;i<count;i++){
+    positions.push(position.getX(i),position.getY(i),position.getZ(i));
+    originalNormals.push(normal.getX(i),normal.getY(i),normal.getZ(i));
+    texcoords.push(uv.getX(i),uv.getY(i));
+    skinBlend.push(1-T.MathUtils.smoothstep(points[i].y,lowerNeck+.04,lowerNeck+.10));
+    for(let component=0;component<4;component++){
+      joints.push(skinIndex.getComponent(i,component));influences.push(skinWeight.getComponent(i,component));
+    }
+  }
+
+  const stretchFrom=.75,subdivisions=3,sections=[];
+  const bones=new Map(skin.skeleton.bones.map((bone,index)=>[bone.name,index]));
+  const texel=cleanUV.toArray();
+  for(let i=0;i<rim.length;i++){
+    const a=rim[i],b=rim[(i+1)%rim.length];
+    for(let k=0;k<subdivisions;k++){
+      const u=k/subdivisions,point=a.point.clone().lerp(b.point,u);
+      const angle=T.MathUtils.lerp(a.angle,b.angle+(b.angle<a.angle?Math.PI*2:0),u);
+      const lower=new T.Vector3(...contour(stretchFrom,angle,-.0045));
+      const preceding=new T.Vector3(...contour(stretchFrom-.015,angle,-.0045));
+      const nativeNormal=new T.Vector3().fromBufferAttribute(normal,a.index)
+        .lerp(new T.Vector3().fromBufferAttribute(normal,b.index),u).normalize();
+      const neckNormal=nativeNormal.clone().applyNormalMatrix(new T.Matrix3().getNormalMatrix(matrix));
+      const slope=new T.Vector3(0,1,0).addScaledVector(neckNormal,-neckNormal.y).normalize();
+      const profile=new T.CubicBezierCurve3(
+        lower,lower.clone().addScaledVector(lower.clone().sub(preceding),4.2),
+        point.clone().addScaledVector(slope,-.034),point
+      );
+      sections.push({angle,a,b,u,nativeNormal,profile});
+    }
+  }
+  const width=sections.length;
+  for(let row=0;row<steps;row++){
+    const t=.41+.59*row/steps,neckWeight=T.MathUtils.smoothstep(t,stretchFrom,1);
+    for(let col=0;col<width;col++){
+      const {angle,a,b,u,profile}=sections[col];
+      const p=t>stretchFrom?profile.getPoint((t-stretchFrom)/(1-stretchFrom)):new T.Vector3(...contour(t,angle,-.0045));
+      positions.push(...p);texcoords.push(...texel);skinBlend.push(1);
+      const blend=new Map(weights(p).map(([bone,weight])=>[bones.get(bone),weight*(1-neckWeight)]));
+      for(const [index,scale] of [[a.index,1-u],[b.index,u]])for(let j=0;j<4;j++){
+        const joint=skinIndex.getComponent(index,j),weight=skinWeight.getComponent(index,j)*scale*neckWeight;
+        if(weight>0)blend.set(joint,(blend.get(joint)||0)+weight);
+      }
+      const strongest=[...blend].sort((a,b)=>b[1]-a[1]).slice(0,4);
+      const total=strongest.reduce((sum,entry)=>sum+entry[1],0)||1;
+      for(let j=0;j<4;j++){
+        joints.push(strongest[j]?.[0]||0);influences.push((strongest[j]?.[1]||0)/total);
+      }
+      if(row>0){
+        const up=count+row*width+col,upNext=count+row*width+(col+1)%width;
+        indices.push(up-width,up,upNext-width,upNext-width,up,upNext);
+      }
+    }
+  }
+  const upper=count+(steps-1)*width;
+  for(let i=0;i<rim.length;i++){
+    const a=rim[i].index,b=rim[(i+1)%rim.length].index;
+    for(let k=0;k<subdivisions;k++){
+      const col=i*subdivisions+k;
+      indices.push(upper+col,a,upper+(col+1)%width);
+    }
+    indices.push(upper+(i+1)*subdivisions%width,a,b);
+  }
+
+  const geometry=new T.BufferGeometry();
+  geometry.setAttribute('position',new T.Float32BufferAttribute(positions,3));
+  geometry.setAttribute('uv',new T.Float32BufferAttribute(texcoords,2));
+  geometry.setAttribute('skinIndex',new T.Uint16BufferAttribute(joints,4));
+  geometry.setAttribute('skinWeight',new T.Float32BufferAttribute(influences,4));
+  geometry.setAttribute('neckSkinBlend',new T.Float32BufferAttribute(skinBlend,1));
+  geometry.setIndex(indices);
+  skin.geometry=geometry;
+  if(skin.userData.appearanceGeometryOwned)source.dispose();
+  skin.userData.appearanceGeometryOwned=true;
+  skin.userData.premiumOutfit='latex';
+  const attr=geometry.attributes.position,modelToSkin=matrix.clone().invert(),p=new T.Vector3();
+  for(let i=count;i<attr.count;i++){
+    p.fromBufferAttribute(attr,i).applyMatrix4(modelToSkin).applyMatrix4(inverseSkinMatrix(skin,i));
+    attr.setXYZ(i,p.x,p.y,p.z);
+  }
+  geometry.computeVertexNormals();
+  const normals=geometry.attributes.normal;
+  normals.array.set(originalNormals);
+  for(let row=0;row<steps;row++){
+    const blend=T.MathUtils.smoothstep(row/steps,.74,1);
+    if(!blend)continue;
+    for(let col=0;col<width;col++){
+      const i=count+row*width+col;
+      p.fromBufferAttribute(normals,i).lerp(sections[col].nativeNormal,blend).normalize();
+      normals.setXYZ(i,p.x,p.y,p.z);
+    }
+  }
+  geometry.computeBoundingBox();
+  geometry.computeBoundingSphere();
+  const material=skin.material;
+  material.onBeforeCompile=shader=>{
+    shader.uniforms.cleanNeckUV={value:cleanUV};
+    shader.vertexShader=shader.vertexShader
+      .replace('#include <common>','#include <common>\nattribute float neckSkinBlend;\nvarying float vNeckSkinBlend;')
+      .replace('#include <begin_vertex>','#include <begin_vertex>\nvNeckSkinBlend = neckSkinBlend;');
+    shader.fragmentShader=shader.fragmentShader
+      .replace('#include <common>','#include <common>\nuniform vec2 cleanNeckUV;\nvarying float vNeckSkinBlend;')
+      .replace('#include <map_fragment>',T.ShaderChunk.map_fragment.replace(
+        'diffuseColor *= sampledDiffuseColor;',
+        'diffuseColor *= mix(sampledDiffuseColor, texture2D(map, cleanNeckUV), vNeckSkinBlend);'
+      ));
+  };
 }

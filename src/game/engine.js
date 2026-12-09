@@ -200,7 +200,7 @@ export class GameEngine {
   resize() {
     const w=this.container.clientWidth,h=this.container.clientHeight;
     if(!w||!h)return;
-    const ratio=renderPixelRatio({mobile:this.mobile,quality:this.compatibility?'low':this.settings.quality,deviceRatio:devicePixelRatio,width:w,height:h});if(Math.abs(this.renderer.getPixelRatio()-ratio)>.001)this.renderer.setPixelRatio(ratio);
+    const ratio=renderPixelRatio({mobile:this.mobile,compatibility:this.compatibility,quality:this.settings.quality,deviceRatio:devicePixelRatio,width:w,height:h});if(Math.abs(this.renderer.getPixelRatio()-ratio)>.001)this.renderer.setPixelRatio(ratio);
     this.camera.aspect=w/h;this.camera.updateProjectionMatrix();
     // CSS owns canvas size. Inline pixel heights become stale on iOS browser toolbars.
     this.renderer.setSize(w,h,false);

@@ -1,4 +1,4 @@
-import test from 'node:test';import {renderPixelRatio,MOBILE_PIXEL_BUDGET} from '../src/game/render-quality.js';import assert from 'node:assert/strict';
+import test from 'node:test';import {renderPixelRatio,MOBILE_PIXEL_BUDGET,MOBILE_RECOVERY_PIXEL_BUDGET} from '../src/game/render-quality.js';import assert from 'node:assert/strict';
 import {framePhase,poseElapsed} from '../src/game/frame-pacing.js';import {PriorityQueue} from '../src/game/priority-queue.js';import {EgressNavigation} from '../src/game/egress.js';import {makeLayout} from '../src/game/layout.js';import {MoveGesture} from '../src/mobile/move-gesture.js';
 function pace(deltas,fps=60,duration=10000){let now=0,last=-Infinity,count=0,old=0,oldLast=-Infinity,maxAhead=0;for(let i=0;now<=duration;i++){const next=framePhase(last,now,fps);if(next!==null){count++;last=next;maxAhead=Math.max(maxAhead,last-now);}if(now-oldLast>=1000/fps-.5){old++;oldLast=now;}now+=deltas[i%deltas.length];}return{count,old,maxAhead};}
 test('60 Hz jitter no longer halves rendered cadence; 120/30 Hz remain bounded',()=>{const jitter=pace([1000/60-.8,1000/60+.8]);assert.ok(jitter.old<305);assert.ok(jitter.count>=599&&jitter.count<=601);assert.ok(jitter.maxAhead<=1000/60*.25+.001);for(const deltas of[[1000/120],[1000/120-.8,1000/120+.8],[1000/75]]){const r=pace(deltas);assert.ok(r.count>=599&&r.count<=602,JSON.stringify(r));}assert.ok(Math.abs(pace([1000/30]).count-301)<=1);});
@@ -12,3 +12,13 @@ test('a second finger cannot replace the movement touch owner',()=>{const update
 test('phone clarity has a native CSS-pixel floor and bounded Retina framebuffer area',()=>{for(const quality of['low','balanced','high']){const ratio=renderPixelRatio({mobile:true,quality,deviceRatio:3,width:956,height:440});assert.ok(ratio>=1);assert.ok(ratio*ratio*956*440<=MOBILE_PIXEL_BUDGET+.01);}assert.equal(renderPixelRatio({mobile:true,quality:'high',deviceRatio:3,width:956,height:440}),Math.min(2,Math.sqrt(MOBILE_PIXEL_BUDGET/(956*440))));const tablet=renderPixelRatio({mobile:true,quality:'high',deviceRatio:2,width:1366,height:1024});assert.ok(tablet*tablet*1366*1024<=MOBILE_PIXEL_BUDGET+.01);assert.equal(renderPixelRatio({quality:'high',deviceRatio:2}),1.7);});
 
 test('near and distant pose clocks advance by the same elapsed time with bounded re-entry',()=>{const near={lastPoseAt:0},far={lastPoseAt:0};let a=0,b=0;for(let i=1;i<=60;i++)a+=poseElapsed(near,i/60,1/60);for(const now of[.12,.24,.36,.48,.60,.72,.84,.96,1])b+=poseElapsed(far,now,1/60);assert.ok(Math.abs(a-b)<1e-10);assert.equal(poseElapsed(far,20,1/60),.25);assert.equal(poseElapsed({},20,1/60),1/60);});
+
+test('phone recovery retains Retina detail within its smaller buffer budget',()=>{
+ const base={mobile:true,compatibility:true,deviceRatio:3,width:956,height:440};
+ assert.equal(renderPixelRatio({...base,quality:'high'}),1.5);
+ assert.equal(renderPixelRatio({...base,quality:'low'}),1.25);
+ const width=1366,height=1024;
+ const tablet=renderPixelRatio({...base,quality:'high',width,height});
+ assert.ok(tablet*tablet*width*height<=MOBILE_RECOVERY_PIXEL_BUDGET+.01);
+ assert.equal(renderPixelRatio({mobile:true,quality:'balanced',deviceRatio:3,width:838,height:390}),1.75);
+});

@@ -33,6 +33,24 @@ test('smoke remains at its emission point and disperses on the same clock at 30 
  assert.ok(new Set(low.filter((v,i)=>i%3===0&&v>0)).size>30);
 });
 
+test('smoke grows along connected strips and hides samples the tip has yet to emit',()=>{
+ const smoke=new SmokePlume(),tip=new T.Vector3(.12,1.32,.28);
+ try{
+  assert.equal(smoke.geometry.drawRange.count,0);
+  smoke.emit(0,tip);
+  const first=smoke.geometry.drawRange.count;
+  smoke.emit(.75,tip);
+  const later=smoke.geometry.drawRange.count;
+  assert.ok(first>0&&later>first&&later<smoke.geometry.index.count);
+  smoke.emit(3.1,tip);
+  assert.equal(smoke.geometry.drawRange.count,smoke.geometry.index.count);
+  const origins=smoke.geometry.attributes.origin;
+  assert.ok(tip.distanceTo(new T.Vector3().fromBufferAttribute(origins,0))<1e-6);
+  smoke.reset();smoke.emit(7,tip.set(3,1.32,.28));
+  assert.equal(smoke.geometry.drawRange.count,first);
+ }finally{smoke.geometry.dispose();smoke.material.dispose();}
+});
+
 test('landing guard segments cover the exposed lip and leave each active stair flight open',()=>{
  const steel=new T.MeshStandardMaterial(),floor=new T.MeshStandardMaterial();
  try{

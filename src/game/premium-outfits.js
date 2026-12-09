@@ -26,7 +26,7 @@ export function fitPremium(model,person,item,h){
   // Continuous, weighted body shell; an actual fitted suit rather than a flat overlay.
   top.visible=false;
   if(id==='latex'){
-   fitLatexSuit(model,{hips,neck,shoulder,point,skin,coordinates,skinned,mat,fabric});
+   fitLatexSuit(model,{hips,neck,shoulder,point,skin,coordinates,inverseSkinMatrix,skinned,mat,fabric});
    fitSuitSleeves(model,top,fabric,fabric);
   }else{
    const waist=female?radius*.80:radius*.94;

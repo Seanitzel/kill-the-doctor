@@ -410,7 +410,17 @@ function accessories(model,person,skin,glasses,meshes){
     if(person.hairstyle==='afro')model.getObjectByName('KTD afro hair')?.traverse(mesh=>{mesh.visible=false;});
   }
   if(person.watch){const hand=model.getObjectByName('LeftHand'),fore=model.getObjectByName('LeftForeArm');if(hand&&fore){const wrist=bonePoint(model,'LeftHand'),elbow=bonePoint(model,'LeftForeArm'),direction=wrist.clone().sub(elbow).normalize(),center=wrist.clone().addScaledVector(direction,-.035);const band=new THREE.TorusGeometry(.031,.0065,6,14);band.applyQuaternion(new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(0,0,1),direction));band.translate(...center.toArray());attachGeometry(model,fore,band,clothMaterial('#222b32'),'KTD wristwatch band');const face=new THREE.BoxGeometry(.032,.027,.012);face.translate(center.x,center.y,center.z+.034);attachGeometry(model,fore,face,clothMaterial('#bdc8cc',{metalness:.7,roughness:.3}),'KTD wristwatch');const dial=new THREE.BoxGeometry(.023,.018,.002);dial.translate(center.x,center.y,center.z+.041);attachGeometry(model,fore,dial,clothMaterial('#1a3441'),'KTD watch dial');}}
-  if(person.purse&&hips&&spine){const waist=bonePoint(model,'Hips').y,shoulder=bonePoint(model,'Neck')?.y||waist+.5;const bag=new THREE.BoxGeometry(.175,.17,.065,1,1,1);bag.translate(.245,waist-.10,.035);attachGeometry(model,hips,bag,clothMaterial('#6b413a'),'KTD crossbody purse');const flap=new THREE.BoxGeometry(.16,.07,.008);flap.translate(.245,waist-.055,.072);attachGeometry(model,hips,flap,clothMaterial('#8a5a4b'),'KTD purse flap');const strap=tubePiece([[-.14,shoulder-.02,.02],[-.04,waist+.31,.16],[.13,waist+.12,.15],[.245,waist-.05,.06]],.008,18,5);attachGeometry(model,spine,strap,clothMaterial('#51332e'),'KTD purse strap');}
+  if(person.purse&&hips&&spine){
+    const waist=bonePoint(model,'Hips').y,shoulder=bonePoint(model,'Neck')?.y||waist+.5;
+    const bag=new THREE.BoxGeometry(.175,.17,.065);bag.translate(.245,waist-.10,.035);
+    attachGeometry(model,hips,bag,clothMaterial('#6b413a'),'KTD crossbody purse');
+    const flap=new THREE.BoxGeometry(.16,.07,.008);flap.translate(.245,waist-.055,.072);
+    attachGeometry(model,hips,flap,clothMaterial('#8a5a4b'),'KTD purse flap');
+    const path=person.outfit==='latex'
+      ?[[.226,waist-.05,.069],[.183,waist+.19,.124],[.145,shoulder-.034,.083],[.154,shoulder-.01,.003],[.176,shoulder-.04,-.086],[.208,waist+.18,-.099],[.264,waist-.05,.006]]
+      :[[-.14,shoulder-.02,.02],[-.04,waist+.31,.16],[.13,waist+.12,.15],[.245,waist-.05,.06]];
+    attachGeometry(model,spine,tubePiece(path,.008,person.outfit==='latex'?24:18,5),clothMaterial('#51332e'),'KTD purse strap');
+  }
   if(person.tattoos&&person.tattoos!=='none'){
     skinTattoo(model,skin,{center:new THREE.Vector3(-.018,top-.238,0),width:.043,height:.057,minZ:.015,style:person.tattoos,name:'KTD '+person.tattoos+' neck tattoo'});
     const wrist=bonePoint(model,'RightHand'),body=meshes.find(mesh=>mesh.material?.name.includes('Wolf3D_Body'));

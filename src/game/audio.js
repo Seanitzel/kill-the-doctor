@@ -1,4 +1,4 @@
-import {isCountryPage} from './hospital-announcements.js';
+import {isCountryPage,recordedCountryAnnouncement} from './hospital-announcements.js';
 const smoothRange=(value,min,max)=>{const t=Math.max(0,Math.min(1,(value-min)/(max-min)));return t*t*(3-2*t);};
 import {weatherBuffer} from './weather-audio.js';
 import {countryVoice} from './country-voices.js';
@@ -411,8 +411,23 @@ export class HospitalAudio {
     if(this.disposed||!this.enabled||!this.settings.speech||!this.settings.volume||!ANNOUNCEMENT_LINES.includes(text)&&!isCountryPage(text))return;
     const announcementSerial=this.announcementSerial=(this.announcementSerial||0)+1;
     for(const record of [...this.activeSamples])if(record.publicAddress)this.releaseSample(record,true);
-    if(this.countryId!=='nigeria'&&isCountryPage(text)&&!ANNOUNCEMENT_LINES.includes(text)){if(this.ctx&&this.enabled){this.paChimeBuffer||=announcementChimeBuffer(this.ctx);this.sampleNodes('pa-chime',this.listenerPosition,.65,false,this.paChimeBuffer,{publicAddress:true});this.delay(()=>{if(announcementSerial===this.announcementSerial){if(native)nativeAnnouncement(text,this.settings.volume*.56);else this.speak(text,{gender:'female'},.8,4);}},780);}return;}
-    return this.dialogue(text,{gender:'female',voiceRegion:'standard',voiceCountry:this.countryId,voiceRole:'staff',voicePlayMode:this.voicePlayMode,voiceOrdinal:0},text.includes('staff directory')?.46:.8,true,this.listenerPosition,{publicAddress:true,announcementSerial,rate:text.includes('staff directory')?.95:1});
+    const countryTake=recordedCountryAnnouncement(this.countryId,text);
+    if(!countryTake&&this.countryId!=='nigeria'&&isCountryPage(text)&&!ANNOUNCEMENT_LINES.includes(text)){
+      if(this.ctx){
+        this.paChimeBuffer||=announcementChimeBuffer(this.ctx);
+        this.sampleNodes('pa-chime',this.listenerPosition,.65,false,this.paChimeBuffer,{publicAddress:true});
+        this.delay(()=>{
+          if(announcementSerial!==this.announcementSerial)return;
+          if(native)nativeAnnouncement(text,this.settings.volume*.56);
+          else this.speak(text,{gender:'female'},.8,4);
+        },780);
+      }
+      return;
+    }
+    const voicePlayMode=this.countryId==='nigeria'?'story':this.voicePlayMode;
+    const person={gender:'female',voiceRegion:'standard',voiceCountry:this.countryId,voiceRole:'staff',voicePlayMode,voiceOrdinal:0};
+    const directoryNotice=text.includes('staff directory');
+    return this.dialogue(text,person,directoryNotice?.46:.8,true,this.listenerPosition,{publicAddress:true,announcementSerial,countryTake,rate:directoryNotice?.95:1});
   }
   update(dt, proximity, emergency, impairment, moving, running,footfalls=null) {
     if (!this.ctx || !this.enabled || this.disposed) return;

@@ -13,3 +13,9 @@ The original Michael Bennett recording now plays in America. England pages Olive
 ## 3.43.1 startup follow-up
 
 The menu and hospital share one audio output across graphics restarts. Muted launches skip opening the audio device. If WebKit temporarily refuses to initialize the 3D renderer, the game retries the same assignment with lighter graphics.
+
+## 3.43.2 hospital announcements
+
+International Story and country-selected Freestyle hospitals play bundled PA recordings for patient pages and shared notices. The announcers read in English with regional pronunciation, and Nigeria uses the recorded Nigerian Pidgin pages. The game plays each recording through the same chime and speaker filters.
+
+All new clips were generated on Replicate. The release uses ElevenLabs v3 for the three additional American pages and for India, Kokoro's British English voice for England, MiniMax regional voices for France and Russia, Qwen voice design for China, Romania and Venezuela, and a Gemini take directed for Ugandan English. The Michael Bennett recording in America uses the same original audio bytes.

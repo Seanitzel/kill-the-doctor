@@ -344,7 +344,7 @@ export class GameEngine {
       yield floor;
     }
   }
-  say(text, label = 'PUBLIC ADDRESS') { if(this.mission)this.nextPA=Math.max(this.nextPA||0,this.mission.elapsed+75);this.hooks.announcement?.({ text:announcementCaption(this.mission?.country.id==='nigeria'&&storyVoiceMode(this.mission)!=='other'?nigerianCaption(text):text), label }); this.audio.announce?.(text); }
+  say(text, label = 'PUBLIC ADDRESS') { if(this.mission)this.nextPA=Math.max(this.nextPA||0,this.mission.elapsed+75);this.hooks.announcement?.({ text:announcementCaption(this.mission?.country.id==='nigeria'?nigerianCaption(text):text), label }); this.audio.announce?.(text); }
   notify(text, kind = 'info') { if(kind==='guidance'){if(this.settings.helpfulGuidance===false)return;this.guidanceSeen??=new Set();if(this.guidanceSeen.has(text))return;this.guidanceSeen.add(text);}this.hooks.notify?.({ text, kind }); }
   toggleDuck(){this.cover?.leave();this.touchInput.crouch=!this.touchInput.crouch;this.touchInput.hide=false;}
   toggleHide(){if(this.mission&&!this.paused){this.cover||=new CoverSystem(this);this.cover.toggle();}}

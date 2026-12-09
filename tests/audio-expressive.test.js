@@ -3,6 +3,9 @@ import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
 import {HospitalAudio,hospitalMachineBuffer,MACHINE_DURATIONS,HOSPITAL_SAMPLE_FILES,announcementChimeBuffer} from '../src/game/audio.js';
 import {HospitalFoley} from '../src/game/foley.js';
+import {PATIENT_PAGE_LINES} from '../src/game/dialogue-v25.js';
+import {patientPages} from '../src/game/hospital-announcements.js';
+import {COUNTRIES} from '../src/game/international.js';
 import {ALL_DIALOGUE_LINES,CLINICAL_CONVERSATIONS,PATIENT_PAIN_LINES,SUSPICION_LINES,RECRUIT_DIALOGUE,CONVERSATIONS,DISTRESS_LINES,ANNOUNCEMENT_LINES,WITNESS_LINES} from '../src/game/life-rules.js';
 
 function context(){
@@ -91,6 +94,39 @@ test('Static PA announcements use the bundled voice path at the listener rather 
   audio.announce(ANNOUNCEMENT_LINES[0]);assert.equal(calls.length,1);assert.equal(calls[0][0],ANNOUNCEMENT_LINES[0]);assert.equal(calls[0][1].gender,'female');assert.equal(calls[0][4],audio.listenerPosition);
   assert.equal(calls[0][5].publicAddress,true);assert.equal(calls[0][5].announcementSerial,1);
   audio.dispose();
+});
+
+test('Every hospital plays bundled PA clips for local patient pages and shared notices',async t=>{
+  const shared=ANNOUNCEMENT_LINES.filter(text=>!PATIENT_PAGE_LINES.includes(text));
+  for(const {id} of COUNTRIES){
+    const audio=owner();
+    t.after(()=>audio.dispose());
+    audio.countryId=id;
+    audio.voicePlayMode='story';
+    audio.speak=()=>assert.fail(id+' should use recorded PA audio');
+    audio.dialogueBuffer=async key=>{
+      const bytes=readFileSync(new URL('../public/audio/'+key+'.mp3',import.meta.url));
+      assert.ok(bytes.length>1000,key);
+      return {duration:3};
+    };
+    const pages=patientPages(id);
+    for(const line of [...pages,...shared]){
+      const voice=await audio.announce(line);
+      const expected=id==='nigeria'?'countries/nigeria-pidgin/':
+        id==='america'&&(line===pages[0]||shared.includes(line))?'countries/english/':'countries/pa/'+id+'/';
+      assert.ok(voice?.name.startsWith('voice-'+expected),id+': '+line);
+      assert.ok(voice.publicAddress);
+    }
+    if(id==='america'){
+      const voice=await audio.announce(pages[0]);
+      assert.equal(voice.name,'voice-countries/english/female/f-f159b266');
+    }
+    if(id==='nigeria'){
+      audio.voicePlayMode='other';
+      const voice=await audio.announce(pages[0]);
+      assert.ok(voice?.name.startsWith('voice-countries/nigeria-pidgin/'));
+    }
+  }
 });
 
 test('PA has two finite chime notes before telephone-filtered speech and releases every scheduled node',async()=>{

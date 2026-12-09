@@ -434,10 +434,14 @@ test("level-six layouts have a rear exit and real stairs on every public floor; 
       );
       e.playerPos.set(link.x, 0, link.z);
       assert.ok(beginStairs(e, link));
-      for (let i = 0; i < 165; i++) advanceStairs(e, 0.05);
+      for (let i = 0; i < 240 && e.stairTravel; i++) advanceStairs(e, 0.05);
       assert.equal(e.floor, dest);
       assert.equal(e.playerPos.y, 0);
       assert.equal(e.stairTravel, null);
+      const door=e.levels[dest].stairDoor;
+      assert.equal(e.playerPos.x,door.x);
+      assert.ok(Math.abs(e.playerPos.z-(door.z-.56))<1e-6);
+      assert.equal(e.canStand(e.playerPos.x,e.playerPos.z,.3,dest),true);
     }
     const entrance = e.hospitals[0].entrances[1];
     updateEntrance(entrance, true, 10);

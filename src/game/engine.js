@@ -63,7 +63,7 @@ import {AssignmentObjectives} from './objectives.js';
 import {HospitalVisitors} from './visitors.js';
 import {HospitalIncidents} from './incidents.js';
 import { advanceSprint } from './movement.js';
-import {disposeObjectResources} from './resources.js';
+import {disposeObjectResources,releaseHiddenFloorGraphics} from './resources.js';
 import {drawFirstGameplayFrame,prepareGameplayGraphics} from './gameplay-graphics.js';
 import {checkStartupContext,GraphicsStartupError,StartTask,canceledStart} from './startup.js';
 const UP = new THREE.Vector3(0, 1, 0), DOWN=new THREE.Vector3(0,-1,0);
@@ -291,8 +291,12 @@ export class GameEngine {
   prepareCountry(country){for(const _ of this.countryBatches(country)){} }
 
   setFloor(floor) {
+    const previousFloor = this.hospitals[this.floor];
     this.floor = floor;trimMirrorMemory(this.hospitals,floor,this.playerPos); this.antidotes?.update(); syncStairFloors(this);
     this.npcs.forEach(n => n.visual.root.visible = !n.hiddenDormant&&n.floor === floor && !n.evacuated);
+    if (this.mobile && previousFloor?.group.visible === false) {
+      releaseHiddenFloorGraphics(previousFloor.group, this.scene);
+    }
     this.flash.shadow.needsUpdate = true;
   }
   setPhoneOpen(value){

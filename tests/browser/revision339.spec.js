@@ -13,8 +13,10 @@ test('stairwell access doors control both trips while only the current full floo
   await boot(page,'america');
   const errors=[];
   page.on('pageerror',e=>errors.push(e.message));
+  page.on('framenavigated',frame=>{if(frame===page.mainFrame())errors.push('Assignment page navigated');});
   const report=await page.evaluate(async()=>{
     const e=window.__ktd.engine;
+    const mission=e.mission;
     const {beginStairs,advanceStairs,syncStairFloors}=await import('/src/game/stairs.js');
     const place=(x,z,yaw)=>{
       e.playerPos.set(x,0,z);e.player.root.position.copy(e.playerPos);e.yaw=yaw;syncStairFloors(e);
@@ -23,6 +25,15 @@ test('stairwell access doors control both trips while only the current full floo
     const swing=(door,floor)=>{for(let i=0;i<25;i++)e.updateDoor(door,.08,floor);};
     e.setFloor(0);
     const ground=e.levels[0].stairDoor,upper=e.levels[1].stairDoor;
+    const groundHospital=e.hospitals[0],upperHospital=e.hospitals[1];
+    const groundSign=groundHospital.group.getObjectByName('Lift floor indicator').material.map;
+    const drawGroundSign=()=>{
+      const lift=groundHospital.lift;
+      place(lift.x,lift.faceZ+2.5,Math.PI);
+      e.updateCamera(.1,true);e.renderScene();
+      return e.renderer.properties.has(groundSign);
+    };
+    const firstUpload=drawGroundSign();
     place(ground.x,ground.z+1.25,Math.PI);
     const up=e.levels[0].stairLinks.find(s=>s.destination===1);
     const outsideCannotUseStairs=!beginStairs(e,up);
@@ -31,13 +42,12 @@ test('stairwell access doors control both trips while only the current full floo
     const closedBlocks=e.playerPos.z>ground.z;
     e.interact();swing(ground,0);move(0,-1.22);
     const openPasses=e.playerPos.z<ground.z;
-    const upperHospital=e.hospitals[1],groundHospital=e.hospitals[0];
     place(up.x,up.z,Math.PI);
     const before=!upperHospital.group.visible&&upperHospital.stairwell.parent===e.scene&&upperHospital.stairwell.position.y===3.6;
     const started=beginStairs(e,up);
     const samples=[],images=[];
     let biggest=0,previous=e.playerPos.clone();
-    for(let i=0;i<164;i++){
+    for(let i=0;i<240&&e.stairTravel;i++){
       e.time+=.05;advanceStairs(e,.05);
       if(e.stairTravel){biggest=Math.max(biggest,e.playerPos.distanceTo(previous));previous.copy(e.playerPos);}
       e.updateCamera(.05);
@@ -45,7 +55,8 @@ test('stairwell access doors control both trips while only the current full floo
       if([10,80,150].includes(i))samples.push(upperHospital.stairwell.parent===e.scene&&!upperHospital.group.visible);
     }
     const arrived=e.floor===1&&e.playerPos.y===0&&!groundHospital.group.visible;
-    place(upper.x,upper.z-.7,0);
+    const facesExit=e.yaw===0&&e.playerPos.x===upper.x&&e.nearestInteractable()?.door===upper;
+    const floorTextureResidency=e.renderer.properties.has(groundSign)===!e.mobile;
     move(0,1.95);
     const exitBlocks=e.playerPos.z<upper.z;
     const exitPrompt=e.nearestInteractable()?.door===upper;
@@ -54,9 +65,11 @@ test('stairwell access doors control both trips while only the current full floo
     const down=e.levels[1].stairLinks.find(s=>s.destination===0);
     place(down.x,down.z,Math.PI);
     const downStarted=beginStairs(e,down);
-    for(let i=0;i<164;i++){e.time+=.05;advanceStairs(e,.05);}
+    for(let i=0;i<240&&e.stairTravel;i++){e.time+=.05;advanceStairs(e,.05);}
     e.updateLights();e.updateCamera(.1,true);e.renderScene();
-    return{outsideCannotUseStairs,entrancePrompt,closedBlocks,openPasses,before,started,arrived,exitBlocks,exitPrompt,exitPasses,downStarted,back:e.floor===0,biggest,samples,images};
+    const back=e.floor===0&&e.mission===mission&&!e.runtimeFailed&&!e.contextLost;
+    const returnUpload=drawGroundSign();
+    return{outsideCannotUseStairs,entrancePrompt,closedBlocks,openPasses,before,started,arrived,facesExit,exitBlocks,exitPrompt,exitPasses,downStarted,back,firstUpload,floorTextureResidency,returnUpload,biggest,samples,images};
   });
   fs.mkdirSync('artifacts/revision339',{recursive:true});
   for(const capture of report.images)fs.writeFileSync(`artifacts/revision339/stair-step-${layout}-${capture.frame}.png`,Buffer.from(capture.png.split(',')[1],'base64'));
@@ -70,7 +83,7 @@ test('stairwell access doors control both trips while only the current full floo
   await page.screenshot({path:`artifacts/revision339/stairs-${layout}.png`});
 });
 
-test('a real WebGL reset restores the canvas and finishes the same stair trip',async({page})=>{
+test('a real WebGL reset preserves the same stair trip and the floor it arrives on',async({page})=>{
   await boot(page,'america');
   const initial=await page.evaluate(async()=>{
     const e=window.__ktd.engine;
@@ -93,13 +106,25 @@ test('a real WebGL reset restores the canvas and finishes the same stair trip',a
   const restored=await page.evaluate(()=>{
     const e=window.__ktd.engine,{mission,travel,age,advanceStairs}=window.ktdRestoreTest;
     const resumed=e.mission===mission&&e.stairTravel===travel&&e.stairTravel.age===age&&!e.runtimeFailed;
-    for(let i=0;i<125;i++)advanceStairs(e,.05);
+    for(let i=0;i<200&&e.stairTravel;i++)advanceStairs(e,.05);
     e.updateCamera(.1,true);e.renderScene();
     return{resumed,arrived:e.floor===1,drawCalls:e.renderer.info.render.calls};
   });
   expect(restored.resumed).toBe(true);
   expect(restored.arrived).toBe(true);
   expect(restored.drawCalls).toBeGreaterThan(0);
+  await page.evaluate(()=>window.ktdRestoreTest.ext.loseContext());
+  await expect(page.getByRole('status').filter({hasText:'Reconnecting graphics'})).toBeVisible();
+  await page.evaluate(()=>window.ktdRestoreTest.ext.restoreContext());
+  await expect(page.getByRole('status').filter({hasText:'Reconnecting graphics'})).toBeHidden({timeout:20000});
+  const arrival=await page.evaluate(()=>{
+    const e=window.__ktd.engine,door=e.levels[1].stairDoor;
+    e.renderScene();
+    return{sameMission:e.mission===window.ktdRestoreTest.mission,inPlace:e.floor===1&&e.nearestInteractable()?.door===door,drawCalls:e.renderer.info.render.calls};
+  });
+  expect(arrival.sameMission).toBe(true);
+  expect(arrival.inPlace).toBe(true);
+  expect(arrival.drawCalls).toBeGreaterThan(0);
 });
 
 test('basement security guard offers Talk and Snatch through the actual UI',async({page})=>{await boot(page,'india');await page.evaluate(()=>{const e=window.__ktd.engine,n=e.objectives.basementGuard;e.setFloor(0);e.playerPos.copy(n.pos);e.playerPos.z+=1;e.player.root.position.copy(e.playerPos);e.yaw=Math.PI;e.nearestInteractable=()=>({type:'npc',npc:n});e.interact();});await expect(page.getByRole('button',{name:'DISTRACT / TALK',exact:true})).toBeVisible();await expect(page.getByRole('button',{name:'SNATCH BASEMENT KEY',exact:true})).toBeVisible();await page.getByRole('button',{name:'DISTRACT / TALK',exact:true}).click();const report=await page.evaluate(()=>{const e=window.__ktd.engine,n=e.objectives.basementGuard;e.npcs=[n];e.crouched=true;e.interact();return{role:n.role,speed:n.speed,turn:n.visual.root.rotation.y};});await page.getByRole('button',{name:'SNATCH BASEMENT KEY',exact:true}).click();expect(await page.evaluate(()=>window.__ktd.engine.mission.keys.includes('basement'))).toBe(true);expect(report.role).toBe('security');expect(report.speed).toBeGreaterThan(2.5);});

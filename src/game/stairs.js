@@ -5,6 +5,7 @@ import {mesh} from "./assets.js";
 // Explicit physical landings: stairs never bypass the restricted basement gate.
 export const STAIR_UP = { x: -30, z: -17.2 },
   STAIR_DOWN = { x: -33, z: -17.2 };
+const flightTime=8.1, flightHeight=3.6, stairSpeed=1.6;
 export function addStairwell(group, batch, m, layout) {
   if (!layout.expanded || layout.floor===3) return;
   const floors=layout.publicFloors||[0,1,2],index=floors.indexOf(layout.floor),up=index<floors.length-1,down=index>0;
@@ -127,9 +128,10 @@ export function beginStairs(e, item) {
 export function advanceStairs(e, dt) {
   const s = e.stairTravel;
   if (!s) return false;
-  if(s.approach){const a=s.approach,dx=a.x-e.playerPos.x,dz=a.z-e.playerPos.z,gap=Math.hypot(dx,dz),before=e.playerPos.clone(),step=Math.min(gap,1.6*dt);e.move(dx/Math.max(gap,.001)*step,dz/Math.max(gap,.001)*step);const moved=e.playerPos.distanceTo(before);e.player.root.position.copy(e.playerPos);e.playerSpeed=moved/Math.max(dt,.001);const heading=Math.atan2(dx,dz);e.player.root.rotation.y+=Math.atan2(Math.sin(heading-e.player.root.rotation.y),Math.cos(heading-e.player.root.rotation.y))*Math.min(1,dt*8);e.player.animate?.(e.time,e.playerSpeed,dt);if(e.flashlight)e.player.poseTorch?.();e.playerGear?.update(e.mission?.save||{});if(Math.hypot(a.x-e.playerPos.x,a.z-e.playerPos.z)<.03)s.approach=null;else if(moved<.002){a.blocked+=dt;if(a.blocked>1.5){e.stairTravel=null;e.notify('Move onto the clear stairs landing, then try again.');}}else a.blocked=0;return true;}
+  if(s.approach){const a=s.approach,dx=a.x-e.playerPos.x,dz=a.z-e.playerPos.z,gap=Math.hypot(dx,dz),before=e.playerPos.clone(),step=Math.min(gap,stairSpeed*dt);e.move(dx/Math.max(gap,.001)*step,dz/Math.max(gap,.001)*step);const moved=e.playerPos.distanceTo(before);e.player.root.position.copy(e.playerPos);e.playerSpeed=moved/Math.max(dt,.001);const heading=Math.atan2(dx,dz);e.player.root.rotation.y+=Math.atan2(Math.sin(heading-e.player.root.rotation.y),Math.cos(heading-e.player.root.rotation.y))*Math.min(1,dt*8);e.player.animate?.(e.time,e.playerSpeed,dt);if(e.flashlight)e.player.poseTorch?.();e.playerGear?.update(e.mission?.save||{});if(Math.hypot(a.x-e.playerPos.x,a.z-e.playerPos.z)<.03)s.approach=null;else if(moved<.002){a.blocked+=dt;if(a.blocked>1.5){e.stairTravel=null;e.notify('Move onto the clear stairs landing, then try again.');}}else a.blocked=0;return true;}
   s.age += dt;
-  const t = Math.min(1, s.age / 8.1),
+  if(s.age>=flightTime)return walkLanding(e,s,dt);
+  const t = s.age / flightTime,
     forward = s.direction > 0 ? t : 1 - t;
   let x, z, y;
   if (forward < 0.3867) {
@@ -146,9 +148,9 @@ export function advanceStairs(e, dt) {
     const f = (forward - 0.6133) / 0.3867;
     x = -33;
     z = T.MathUtils.lerp(-22.24, -17.2, f);
-    y = 3.6-1.8*T.MathUtils.clamp((-z-17.8)/4,0,1);
+    y = flightHeight-1.8*T.MathUtils.clamp((-z-17.8)/4,0,1);
   }
-  if (s.direction < 0) y -= 3.6;
+  if (s.direction < 0) y -= flightHeight;
   e.playerPos.set(x, y, z);
   e.player.root.position.copy(e.playerPos);
   const heading =
@@ -163,23 +165,51 @@ export function advanceStairs(e, dt) {
         : forward > 0.3867
           ? Math.PI / 2
           : 0;
-  e.player.root.rotation.y+=Math.atan2(Math.sin(heading-e.player.root.rotation.y),Math.cos(heading-e.player.root.rotation.y))*Math.min(1,dt*8);
   e.yaw=forward<.3867?Math.PI/2:forward>.6133?-Math.PI/2:T.MathUtils.lerp(Math.PI/2,-Math.PI/2,(forward-.3867)/.2266);
-  e.playerSpeed = 1.6;
-  e.playerFootfalls=e.player.animate?.(e.time, 1.6, dt,{walkStride:1.4})?.footfalls||0;
-  e.player.poseStairs?.((px,pz)=>stairSurface(px,pz,s.direction));if(e.flashlight)e.player.poseTorch?.();e.playerGear?.update(e.mission?.save||{});
-  if (t === 1) {
-    const p = s.direction > 0 ? STAIR_DOWN : STAIR_UP;
-    e.stairTravel=null;
-    e.playerPos.set(p.x,0,p.z);
-    e.player.root.position.copy(e.playerPos);
-    e.setFloor(s.destination);
-    e.yaw=0;
-    if(e.camera)e.updateCamera?.(0,true);
-    syncStairFloors(e);
-    e.notify(`${ALL_FLOORS[e.floor]} · open the stairwell door to enter`);
-    e.emitHUD();
-  }
+  poseStairWalk(e,dt,heading,s.direction);
+  return true;
+}
+
+function poseStairWalk(e,dt,heading,direction,speed=stairSpeed){
+  const rotation=e.player.root.rotation;
+  rotation.y+=Math.atan2(Math.sin(heading-rotation.y),Math.cos(heading-rotation.y))*Math.min(1,dt*8);
+  e.playerSpeed=speed;
+  e.playerFootfalls=e.player.animate?.(e.time,speed,dt,{walkStride:1.4})?.footfalls||0;
+  if(direction)e.player.poseStairs?.((x,z)=>stairSurface(x,z,direction));
+  if(e.flashlight)e.player.poseTorch?.();
+  e.playerGear?.update(e.mission?.save||{});
+}
+
+function walkLanding(e,trip,dt){
+  const up=trip.direction>0, mouth=up?STAIR_DOWN:STAIR_UP;
+  const door=e.levels[trip.destination].stairDoor;
+  const doorApproach=door.z-.56;
+  // Cross the level strip first, then approach the door on its centre line.
+  const across=Math.abs(door.x-mouth.x),distance=across+doorApproach-mouth.z;
+  const elapsed=trip.age-flightTime,duration=Math.max(.48,distance/stairSpeed);
+  const progress=Math.min(1,elapsed/duration),walked=distance*progress;
+  const x=across?T.MathUtils.lerp(mouth.x,door.x,Math.min(1,walked/across)):door.x;
+  const z=mouth.z+Math.max(0,walked-across);
+  e.playerPos.set(x,up?flightHeight:-flightHeight,z);
+  e.player.root.position.copy(e.playerPos);
+
+  const turn=across?1-T.MathUtils.smoothstep(walked,across-.48,across):0;
+  const heading=Math.sign(door.x-mouth.x)*Math.PI/2*turn;
+  e.yaw=(up?-Math.PI/2:Math.PI/2)*(1-T.MathUtils.smoothstep(progress,0,.9));
+  poseStairWalk(e,dt,heading,0,distance/duration);
+  if(progress<1)return true;
+
+  // The next floor uses its own height origin. Rebase the camera with the
+  // player so the normal orbit keeps its angle and collision clearance.
+  const heightShift=up?-flightHeight:flightHeight;
+  e.stairTravel=null;
+  e.playerPos.set(door.x,0,doorApproach);
+  e.player.root.position.copy(e.playerPos);
+  if(e.camera)e.camera.position.y+=heightShift;
+  e.setFloor(trip.destination);
+  syncStairFloors(e);
+  e.notify(`${ALL_FLOORS[e.floor]} · open the stairwell door to enter`);
+  e.emitHUD();
   return true;
 }
 

@@ -7,8 +7,8 @@ export const STAIR_UP = { x: -30, z: -17.2 },
   STAIR_DOWN = { x: -33, z: -17.2 };
 const flightTime=8.1, flightHeight=3.6, stairSpeed=1.6;
 export function addStairwell(group, batch, m, layout) {
-  if (!layout.expanded || layout.floor===3) return;
-  const floors=layout.publicFloors||[0,1,2],index=floors.indexOf(layout.floor),up=index<floors.length-1,down=index>0;
+  if (!layout.stairDoor) return;
+  const floors=layout.stairFloors||layout.publicFloors||[0,1,2],index=floors.indexOf(layout.floor),up=index<floors.length-1,down=index>0;
   layout.stairCameraBounds=[];const cameraBox=(x,y,z,w,h,d)=>layout.stairCameraBounds.push({minX:x-w/2,maxX:x+w/2,minY:y-h/2,maxY:y+h/2,minZ:z-d/2,maxZ:z+d/2});
   const base = new T.Group();
   base.name = "Public stairwell connecting public floors";
@@ -108,6 +108,7 @@ export function beginStairs(e, item) {
     !e.levels[e.floor].stairLinks.some(
       (s) => s.destination === item.destination,
     ) ||
+    (item.destination===3&&!e.canTravelToFloor?.(3)) ||
     Math.hypot(e.playerPos.x - item.x, e.playerPos.z - item.z) > 2.5
   )
     return false;
@@ -225,7 +226,7 @@ export function stairSurface(x,z,direction=1){
 // made the first visit to the shaft an expensive GPU load on mobile devices.
 export function syncStairFloors(e){
   const layout=e.levels?.[e.floor],show=e.mission&&!e.mission.result&&(e.stairTravel||inStairwell(layout,e.playerPos));
-  const ids=show?(layout.publicFloors||[0,1,2]):[],ordinal=ids.indexOf(e.floor);
+  const ids=show?(layout.stairFloors||layout.publicFloors||[0,1,2]):[],ordinal=ids.indexOf(e.floor);
   const visible=new Map();
   e.hospitals?.forEach((hospital,id)=>{
     hospital.group.visible=id===e.floor;

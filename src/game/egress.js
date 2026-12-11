@@ -1,6 +1,6 @@
 import {PriorityQueue} from './priority-queue.js';
 import {tileAt,key} from './layout.js';
-import {blocksBody,obstacleBounds,footprint,segmentHit2D,circleOverlaps,STRUCTURE_CLEARANCE} from './collision.js';
+import {blocksBody,obstacleBounds,segmentHit2D,circleOverlaps,STRUCTURE_CLEARANCE} from './collision.js';
 const STEP=.6,RADIUS=.24;
 export const MAX_EGRESS_FIELDS=8;
 const distance2=(a,b)=>(a.x-b.x)**2+(a.z-b.z)**2;
@@ -8,14 +8,15 @@ const distance2=(a,b)=>(a.x-b.x)**2+(a.z-b.z)**2;
 // Fields are shared by all people heading to the same lift, exit or reporting station.
 export class EgressNavigation{
   constructor(layout,colliders,{respectLocked=false}={}){
-    this.nodes=new Map();this.fields=new Map();this.gridBounds={minX:layout.expanded?-58:-48,maxX:45,minZ:layout.expanded?-58:-44,maxZ:67};
+    this.nodes=new Map();this.fields=new Map();this.gridBounds={minX:layout.stairDoor||layout.expanded?-58:-48,maxX:45,minZ:layout.expanded?-58:-44,maxZ:67};
     this.bodyObstacles=colliders.filter(c=>!c.dynamic&&blocksBody(c)&&c.type!=='entrance-glass').map(c=>{
       if(!c.object?.pivot)return obstacleBounds(c);
-      const d=c.object,p=d.pivot.position,a=d.openAngle;
-      if(respectLocked&&d.locked)return {...obstacleBounds(c)};return footprint(p.x+Math.cos(a)*.86,p.z-Math.sin(a)*.86,1.72,.1,2.6,a,'door');
+      const door=c.object;
+      return {...obstacleBounds(c,{angle:respectLocked&&door.locked?door.angle:door.openAngle})};
     });
     this.obstacles=this.bodyObstacles.map(c=>{const radius=['wall','door'].includes(c.type)?STRUCTURE_CLEARANCE+.02:RADIUS;return {minX:c.minX-radius,maxX:c.maxX+radius,minZ:c.minZ-radius,maxZ:c.maxZ+radius,minY:0,maxY:2};});
-    for(let gx=layout.expanded?-58:-48;gx<=45;gx++)for(let gz=layout.expanded?-58:-44;gz<=67;gz++){
+    const {minX,maxX,minZ,maxZ}=this.gridBounds;
+    for(let gx=minX;gx<=maxX;gx++)for(let gz=minZ;gz<=maxZ;gz++){
       const point={x:gx*STEP,z:gz*STEP},cell=tileAt(point.x,point.z);
       if(!layout.cells.has(key(cell.x,cell.z))||!this.clear(point,point))continue;
       this.nodes.set(key(gx,gz),{gx,gz,point,edges:[]});

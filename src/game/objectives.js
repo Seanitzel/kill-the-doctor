@@ -103,7 +103,7 @@ export class AssignmentObjectives{
     if(this.keyOffices?.prepare(n)||this.china?.prepareNPC(n)||this.rescue?.prepare(n))return true;
     const e=this.e;if(n!==this.patient||e.mission.type!=='rescue'&&!n.lying)return false;
     if(!e.mission.patientReleased){n.path=[];return true;}
-    const apart=n.floor!==e.floor,goal=apart?e.levels[n.floor].elevator:e.playerPos;
+    const apart=n.floor!==e.floor,goal=apart?e.levels[n.floor].floorAccess:e.playerPos;
     if(apart&&distance(n.pos,goal)<2){const arrival=e.systems.arrivalSpot(e.floor,n);if(arrival){n.floor=e.floor;n.pos.set(arrival.x,0,arrival.z);n.path=[];n.nextFollow=0;}}
     else if(distance(n.pos,goal)>2&&e.mission.elapsed>=(n.nextFollow||0)){const nav=e.systems.navigationFor(n.floor);n.path=nav.routeTransient(n.pos,goal);n.cursor=n.path.length>1&&nav.clear(n.pos,{x:(n.path[1].x-11)*3,z:(n.path[1].z-11)*3})?1:0;n.nextFollow=e.mission.elapsed+1.25;n.activity=null;}
     else if(distance(n.pos,goal)<=2){n.path=[];n.visual.setAim?.(false);}

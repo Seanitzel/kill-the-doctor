@@ -11,7 +11,7 @@ import {addSiteDetails,addNightStreet} from './site-details.js';
 import {footprint} from './collision.js';
 import {farHallGlass,wallHasWindow,WINDOW_SILL,WINDOW_HEAD,WINDOW_HEADER_HEIGHT} from './wall-surfaces.js';
 import * as THREE from 'three';
-import { world, tileAt, key, TILE, ALL_FLOORS as FLOORS, ALL_FLOOR_CODES as FLOOR_CODES } from './layout.js';
+import { world, tileAt, key, TILE, ALL_FLOORS as FLOORS, ALL_FLOOR_CODES as FLOOR_CODES, STAIR_LANDING_DOOR_Z } from './layout.js';
 import { Batcher, mesh, sign, bed, chair, desk, monitor, material } from './assets.js';
 import {addBathroom,addOperatingSet} from './accessibility-props.js';
 export function liftWallPlacement(layout){
@@ -43,7 +43,9 @@ export function buildLift(layout,m){
 }
 function buildDoorLeaf(w,m){
   const pivot=new THREE.Group();
-  pivot.position.set(w.x-.86,0,w.z);
+  const inward=w.door?.stairwell?-1:1;
+  pivot.position.set(w.x-inward*.86,0,w.z);
+  pivot.scale.x=inward;
   // Divide the leaf at its vision panel so glazing never overlaps a solid slab.
   const panelBottom=1.42,panelTop=2.19;
   const slab=(x,y,width,height)=>mesh('box',m.blue,[width,height,.08],[x,y,0],pivot);
@@ -82,9 +84,14 @@ export function buildHospital(layout, m, site=null, interior=null, {story=!!inte
   for (const cell of layout.cells.values()) {
     const { x, z } = world(cell.x, cell.z);
     if(layout.floor===0&&(cell.z>=23||layout.expanded&&cell.z<3&&cell.x<10)){cube(m.dark,x,-.075,z,TILE,.15,TILE);continue;}
-    const shaft=cell.room==='stairwell',ids=layout.publicFloors||[0,1,2],down=ids.indexOf(layout.floor)>0,top=ids.at(-1)===layout.floor;
+    const shaft=cell.room==='stairwell',ids=layout.stairFloors||layout.publicFloors||[0,1,2],down=ids.indexOf(layout.floor)>0,top=ids.at(-1)===layout.floor;
     const structure=shaft?stairBatch:batch;
-    if(!shaft||!down)structure.box(m.floor,x,-.075,z,TILE,.15,TILE);
+    const landingExtension=stairwell&&cell.x<2&&cell.z===6;
+    if(landingExtension){
+      const far=z+TILE/2;
+      batch.box(m.floor,x,-.075,(far+STAIR_LANDING_DOOR_Z)/2,TILE,.15,far-STAIR_LANDING_DOOR_Z);
+      stairBatch.box(m.floor,x,-.075,(z-TILE/2+STAIR_LANDING_DOOR_Z)/2,TILE,.15,STAIR_LANDING_DOOR_Z-z+TILE/2);
+    }else if(!shaft||!down)structure.box(m.floor,x,-.075,z,TILE,.15,TILE);
     else if(cell.z===5)structure.box(m.floor,x,-.075,-17.15,TILE,.15,1.3);
     if(!shaft||top)structure.box(m.ceiling,x,3.68,z,TILE,.12,TILE);
     if(shaft){
@@ -151,7 +158,7 @@ export function buildHospital(layout, m, site=null, interior=null, {story=!!inte
     pivot.name=door.stairwell?'Stairwell access door':'Hinged office door';
     parent.add(pivot);
     door.pivot=pivot;
-    door.openAngle=door.stairwell||room.center.z>=door.z?-Math.PI/2:Math.PI/2;
+    door.openAngle=door.stairwell?Math.PI/2:room.center.z>=door.z?-Math.PI/2:Math.PI/2;
     door.angle=door.open?door.openAngle:0;
     pivot.rotation.y=door.angle;
     Object.assign(collider(w.x,w.z,1.8,.18,door),{type:'door',minY:0,maxY:2.6});
@@ -159,7 +166,7 @@ export function buildHospital(layout, m, site=null, interior=null, {story=!!inte
     if(door.stairwell){
       stairColliders.push(...colliders.slice(firstCollider));
       for(const side of [-1,1]){
-        const label=sign(side>0?'STAIRWELL':FLOORS[layout.floor].toUpperCase(),'KEEP DOOR CLOSED',1.66,.36,{center:true});
+        const label=sign(side>0?'STAIRWELL':FLOORS[layout.floor].toUpperCase(),side>0&&!layout.hasLift&&layout.floor===0?'BASEMENT · ACCESS PASS REQUIRED':'KEEP DOOR CLOSED',1.66,.36,{center:true});
         label.position.set(w.x,2.93,w.z+side*.135);
         label.rotation.y=side<0?Math.PI:0;
         stairwell.add(label);
@@ -309,12 +316,16 @@ export function buildHospital(layout, m, site=null, interior=null, {story=!!inte
     placeSign(object === layout.directory ? 'HOSPITAL INFORMATION' : 'ROUNDS / SCHEDULE', 'NHALEWICK • INFORMATION', object.x, 1.54, object.z + .075, 0, .84, .59);
     interactables.push({ type: object === layout.directory ? 'directory' : 'schedule', label: object===layout.directory?'Read hospital information':object.label, x: object.x, z: object.z }); Object.assign(collider(object.x,object.z,.9,.55),{maxY:1.9,type:'terminal'});
   }
-  const e = layout.elevator;
-  const lift=buildLift(layout,m);group.add(lift);
-  const liftFace=lift.userData.liftPlacement.faceZ;
-  interactables.push({ type: 'elevator', label:'Call lift · enter to choose floor', x: e.x, z: e.z + .9 });
-  for(const leaf of lift.userData.lift.leaves)colliders.push(leaf.userData.bodyBounds);for(const side of [-1,1])Object.assign(collider(e.x+side*1.28,liftFace-1.4,.08,2.8),{minY:0,maxY:2.8,type:'lift-wall'});Object.assign(collider(e.x,liftFace-2.78,2.65,.1),{minY:0,maxY:2.8,type:'lift-wall'});
-  Object.assign(collider(e.x,liftFace-1.4,2.65,2.8),{minY:2.72,maxY:2.86,type:'lift-roof'});
+  const lift=layout.hasLift?buildLift(layout,m):null;
+  if(lift){
+    const e=layout.elevator,liftFace=lift.userData.liftPlacement.faceZ;
+    group.add(lift);
+    interactables.push({type:'elevator',label:'Call lift · enter to choose floor',x:e.x,z:e.z+.9});
+    for(const leaf of lift.userData.lift.leaves)colliders.push(leaf.userData.bodyBounds);
+    for(const side of [-1,1])Object.assign(collider(e.x+side*1.28,liftFace-1.4,.08,2.8),{minY:0,maxY:2.8,type:'lift-wall'});
+    Object.assign(collider(e.x,liftFace-2.78,2.65,.1),{minY:0,maxY:2.8,type:'lift-wall'});
+    Object.assign(collider(e.x,liftFace-1.4,2.65,2.8),{minY:2.72,maxY:2.86,type:'lift-roof'});
+  }
   if (layout.floor === 0) {
     for(const side of [-1,1]){
       const guide=placeSign(side<0?'←  EXIT':'EXIT  →','MAIN ENTRANCE',side*24,3.08,23.1,Math.PI,1.9,.5,{background:'#234553'});
@@ -338,7 +349,7 @@ export function buildHospital(layout, m, site=null, interior=null, {story=!!inte
   } else if(layout.floor!==3)placeSign('PATIENT SERVICES', `${FLOORS[layout.floor].toUpperCase()} / NHALEWICK`, 3, 2.9, 33.25, Math.PI, 3.8, .68);
   for (const p of (layout.floor===3?[]:[[-1.5,0],[-1.5,18],[-21,0],[21,0],[-1.5,-18]])) {
     const directions=hallwayDirections(layout,p[0],p[1]),branches=[directions.west?'WEST ←':'',directions.east?'→ EAST':''].filter(Boolean).join('   '),reverse=[directions.east?'EAST ←':'',directions.west?'→ WEST':''].filter(Boolean).join('   ');
-    placeSign(`${directions.north?'↑ LIFT':'LIFT · NORTH'}${branches?' / '+branches:''}`,'G: CLINICAL    1: SPECIALISTS    2: ADVANCED CARE',p[0],2.9,p[1]+.01,0,4.6,.57);
+    placeSign(`${layout.hasLift?(directions.north?'↑ LIFT':'LIFT · NORTH'):'STAIRWELL · WEST WING'}${branches?' / '+branches:''}`,'G: CLINICAL    1: SPECIALISTS    2: ADVANCED CARE',p[0],2.9,p[1]+.01,0,4.6,.57);
     placeSign(`${directions.south?'↓ MAIN ENTRANCE':'ENTRANCE · SOUTH'}${reverse?' / '+reverse:''}`,'G: CLINICAL    1: SPECIALISTS    2: ADVANCED CARE',p[0],2.9,p[1]-.01,Math.PI,4.6,.57);
     Object.assign(collider(p[0],p[1],4.6,.06),{minY:2.615,maxY:3.185,type:'header'});
   }
@@ -373,6 +384,6 @@ export function buildHospital(layout, m, site=null, interior=null, {story=!!inte
   for(const seat of seatRequests)if(chairFits(seat.x,seat.z,seat.rotation,layout,colliders)){chair(batch,m,seat.x,seat.z,seat.rotation);seats.push(seat);}
   addInteriorDetails(group,batch,m,layout,interior,{colliders});localizeSigns(group,interior);
   const statics=[...batch.finish(),...joinedWalls.finish(group),...(stairwell?[...stairBatch.finish(),...stairWalls.finish(stairwell)]:[])];
-  return { seats,stairwell,stairColliders,lift:lift.userData.lift,workstations,entrances, group, colliders, interactables, fixtures, wallMeshes, statics, pharmacy:pharmacies[0]||null, pharmacies,bathrooms,operatingSets,
+  return { seats,stairwell,stairColliders,lift:lift?.userData.lift||null,workstations,entrances, group, colliders, interactables, fixtures, wallMeshes, statics, pharmacy:pharmacies[0]||null, pharmacies,bathrooms,operatingSets,
     disposeProps(){for(const props of [...bathrooms,...operatingSets])props.dispose();} };
 }

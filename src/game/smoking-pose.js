@@ -1,5 +1,6 @@
 import * as T from 'three';
 const smooth=t=>{t=T.MathUtils.clamp(t,0,1);return t*t*(3-2*t);};
+export function smokingExhale(time){const phase=((time%9)+9)%9;return smooth((phase-4.98)/.19)*(1-smooth((phase-5.52)/.67));}
 export function smokingLift(time){const t=((time%9)+9)%9;return t<1.6?0:t<3.2?smooth((t-1.6)/1.6):t<4.8?1:t<6.6?1-smooth((t-4.8)/1.8):0;}
 export function eatingLift(time){const t=((time%8)+8)%8;return t<1?0:t<2.8?smooth((t-1)/1.8):t<3.8?1:t<5.9?1-smooth((t-3.8)/2.1):0;}
 const Z=new T.Vector3(0,0,1);
@@ -10,7 +11,7 @@ export class SmokingPose{
  constructor(model,restingFingers=[],mode='smoke'){this.mode=mode;
   this.model=model;this.head=model.getObjectByName('Head');this.hand=model.getObjectByName('RightHand');this.arm=model.getObjectByName('RightArm');this.fore=model.getObjectByName('RightForeArm');this.hips=model.getObjectByName('Hips');this.index=model.getObjectByName('RightHandIndex2');this.middle=model.getObjectByName('RightHandMiddle2');
   this.fingers=restingFingers.filter(f=>f.bone.name.startsWith('RightHand'));this.measureBones=[this.arm,this.fore,this.hand,...this.fingers.map(f=>f.bone)].filter(Boolean).map(bone=>({bone,q:new T.Quaternion()}));
-  this.grip=new T.Vector3();this.direction=new T.Vector3();this.result={grip:this.grip,direction:this.direction,lift:0,error:Infinity,reachable:false};this.measurement={error:Infinity,reachable:false};
+  this.grip=new T.Vector3();this.direction=new T.Vector3();this.result={grip:this.grip,direction:this.direction,lift:0,mouth:new T.Vector3(),exhaleDirection:new T.Vector3(),error:Infinity,reachable:false};this.measurement={error:Infinity,reachable:false};
   this.mouth=new T.Vector3(0,.09,.105);this.palmNormal=new T.Vector3(0,-1,0);this.cigaretteAxis=new T.Vector3();this.localBasis=new T.Quaternion();
   this.v=Array.from({length:15},()=>new T.Vector3());this.q=Array.from({length:5},()=>new T.Quaternion());this.low=new T.Quaternion();this.high=new T.Quaternion();
   if(!this.head||!this.hand||!this.arm||!this.fore||!this.index||!this.middle)return;
@@ -59,6 +60,12 @@ export class SmokingPose{
   const parent=hand.parent.getWorldQuaternion(this.q[0]),model=m.getWorldQuaternion(this.q[1]);hand.quaternion.copy(parent.invert().multiply(model).multiply(handModel));hand.updateWorldMatrix(false,true);
   this.index.getWorldPosition(this.grip);this.middle.getWorldPosition(this.v[7]);this.grip.add(this.v[7]).multiplyScalar(.5);
   this.direction.copy(this.cigaretteAxis).applyQuaternion(hand.getWorldQuaternion(this.q[0])).normalize();
-  this.result.lift=lift;return this.result;
+  this.result.lift=lift;
+  if(this.mode==='smoke'){
+    this.head.localToWorld(this.result.mouth.copy(this.mouth));
+    this.result.exhaleDirection.set(0,.08,1).applyQuaternion(this.head.getWorldQuaternion(this.q[0])).normalize();
+    this.result.mouth.addScaledVector(this.result.exhaleDirection,.018);
+  }
+  return this.result;
  }
 }

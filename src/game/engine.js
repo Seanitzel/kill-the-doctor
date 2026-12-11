@@ -46,7 +46,7 @@ import {PATIENT_PAGE_LINES} from './dialogue-v25.js';
 import {makeNavigation,segmentBox} from './navigation.js';
 import {segmentDoor3D,bodyPenetration,circleOverlapsDoor,obstacleBounds,circleOverlaps,cameraFraction,segmentHit3D,blocksBody,interactionScore,STRUCTURE_CLEARANCE} from './collision.js';
 import * as THREE from 'three';
-import { makeLayout, TILE, world, tileAt, key, findPath, edgeKey, ALL_FLOORS as FLOORS, FLOOR_THEMES, missionFloorIds, publicFloorIds } from './layout.js';
+import { makeLayout, TILE, world, tileAt, key, findPath, hospitalHasLift, edgeKey, ALL_FLOORS as FLOORS, FLOOR_THEMES, missionFloorIds, publicFloorIds } from './layout.js';
 import {profileFor,weaponInfo,maskProtects,gasBlocked,hasMask,mayHitStaff,seesDrawnWeapon,STAFF_BONUS} from './loadout.js';
 import {MissionSystems,securityAlert} from './systems.js';
 import {weaponModel,playerAccessories} from './gear.js';
@@ -279,7 +279,7 @@ export class GameEngine {
   *countryBatches(country){
     if(this.audio&&country){this.audio.countryId=country.id;this.audio.voicePlayMode=storyVoiceMode(this.mission);}const level=this.mission?.round||1,expanded=level>=6,signature=`${country?.id}:${this.mission?.playMode||'freestyle'}:${missionFloorIds(level).length}:${expanded}:${!!this.mission?.terror}:${this.mission?.mode||''}:${this.mission?.type}`;if(!country||this.siteId===country.id&&this.siteSignature===signature)return;
     this.steadyLighting?.dispose();this.steadyLighting=null;for(const hospital of this.hospitals)disposeHospital(hospital,this.materials);
-    this.interiorStyle?.dispose();this.defaultMaterials??=this.materials;this.materials=this.defaultMaterials;this.interiorStyle=null;this.hospitals=[];this.siteId=null;this.siteSignature=null;this.levels=missionFloorIds(level).map(i=>makeLayout(i,country.index,expanded,this.mission?.type==='rescue'));for(const l of this.levels)l.publicFloors=publicFloorIds(level);
+    this.interiorStyle?.dispose();this.defaultMaterials??=this.materials;this.materials=this.defaultMaterials;this.interiorStyle=null;this.hospitals=[];this.siteId=null;this.siteSignature=null;this.levels=missionFloorIds(level).map(i=>makeLayout(i,country.index,expanded,this.mission?.type==='rescue',hospitalHasLift(country)));for(const l of this.levels){l.publicFloors=publicFloorIds(level);l.stairFloors=l.hasLift?l.publicFloors:[3,...l.publicFloors];}
     this.defaultMaterialColors??=Object.fromEntries(Object.entries(this.defaultMaterials).filter(([,m])=>m?.color).map(([key,m])=>[key,m.color.clone()]));for(const [key,colour]of Object.entries(this.defaultMaterialColors))this.defaultMaterials[key].color.copy(colour);
     const palette=country.id==='china'?{accent:'#3a6985',wall:'#e6e4df'}:{accent:country.accent,wall:'#d6e0e5'};
     if(!country.default){this.materials.stripe.color.set(palette.accent);this.materials.blue.color.set(palette.accent).multiplyScalar(.72);this.materials.trim.color.set(palette.accent).multiplyScalar(.39);this.materials.wall.color.set(palette.wall).lerp(new THREE.Color(palette.accent),.045+(country.index%4)*.012);}
@@ -307,7 +307,7 @@ export class GameEngine {
   toggleSmokeBreak(){if(!this.phoneOpen||!isOutsideHospital(this.floor,this.playerPos))return false;this.smoking=!this.smoking;return true;}
   pause(value,{preserveRun=false}={}) { if(this.disposed)return;this.pauseRevision++;this.paused = value;this.lastFrameAt=-Infinity;this.clock.getDelta(); if(value&&preserveRun)this.liftRunState=!!this.touchInput.sprint;const run=preserveRun?(this.liftRunState??this.touchInput.sprint):false;this.keys.clear(); this.resetTouch();this.touchInput.sprint=!!run; this.aiming = false; this.audio.pause(value);if(!value)this.liftRunState=null; if(value){this.objectives?.china?.recorder.end(false);if(this.mission?.china)this.mission.china.progress=0;document.exitPointerLock?.();} }
   stop() { this.startGeneration++;this.startTask?.cancel();this.retireMission(); }
-  retireMission() { this.stairTravel=null;this.liftRunState=null;this.setPhoneOpen(false);updateNightSky(this.hospitals?.[0]?.group,false,this.time);updateEveningWeather(this.hospitals?.[0]?.group,false,this.time);this.scene.background?.set?.('#182c3b');if(this.scene.fog&&this.scene.background?.isColor)this.scene.fog.color.copy(this.scene.background);this.pause(true);this.clearEffects(); this.weaponDrawn=false; this.player.root.visible = false; this.clearNPCs();this.mission=null;this.systems=null; this.flashlight = false; this.blackout = 0; this.setFloor(0);this.renderer.renderLists.dispose(); }
+  retireMission() { this.stairTravel=null;this.liftRunState=null;this.setPhoneOpen(false);this.waitBreak?.clearSmoke();updateNightSky(this.hospitals?.[0]?.group,false,this.time);updateEveningWeather(this.hospitals?.[0]?.group,false,this.time);this.scene.background?.set?.('#182c3b');if(this.scene.fog&&this.scene.background?.isColor)this.scene.fog.color.copy(this.scene.background);this.pause(true);this.clearEffects(); this.weaponDrawn=false; this.player.root.visible = false; this.clearNPCs();this.mission=null;this.systems=null; this.flashlight = false; this.blackout = 0; this.setFloor(0);this.renderer.renderLists.dispose(); }
   clearNPCs() { this.crowdIndex=null;this.cover?.dispose();this.cover=null;this.combat?.dispose();this.combat=null;this.playerInjury=null; this.escapeThreats?.dispose();this.escapeThreats=null;this.targetThreat=null;this.securityResponse?.dispose();this.securityResponse=null; this.arrivals?.dispose();this.arrivals=null; for(const level of this.levels||[])for(const door of level.doors){delete door.traffic;delete door.manualClosed;}this.cameraObstacleCache=null;this.patientDetails?.dispose();this.patientDetails=null;this.extras?.dispose();this.extras=null;this.covert?.dispose();this.covert=null;this.antidotes?.dispose();this.antidotes=null;this.objectives?.dispose();this.objectives=null;this.visitors?.dispose();this.visitors=null;this.incidents?.dispose();this.incidents=null;this.life?.dispose(); this.life=null; for (const n of this.npcs) {n.visual.root.removeFromParent();if(n.visual.dispose)n.visual.dispose();else disposeObjectResources(n.visual.root);} this.npcs = []; }
   clearEffects(){for(const effect of this.effects){effect.mesh.removeFromParent();disposeObjectResources(effect.mesh);}this.effects.length=0;}
   handleVisibility(){
@@ -396,6 +396,9 @@ export class GameEngine {
       const candidate=interactionScore(this.playerPos,this.yaw,n.pos,2.3);
       if(candidate<score&&this.lineOfSight(this.playerPos,n.pos)){best={type:'npc',npc:n,x:n.pos.x,z:n.pos.z,label:'Inspect staff badge'};score=candidate;}
     }
+    if(best?.type==='stairs'&&best.destination===3&&!this.canTravelToFloor(3)){
+      return {...best,label:'Restricted basement stairs · access pass required'};
+    }
     return best;
   }
   interactionVisible(i){
@@ -408,7 +411,12 @@ export class GameEngine {
   interact() {
     if(this.paused||this.contextLost)return;const china=this.objectives?.china;if(china?.poisonAction||china?.mixingApproach){china.interact({type:'china-poison'});this.emitHUD();return;}
     const i = this.nearestInteractable(); if (!i) return;
-    if(i.type==='stairs'){beginStairs(this,i);return;}
+    if(i.type==='stairs'){
+      if(i.destination===3&&!this.canTravelToFloor(3)){
+        this.notify(`Basement stairs locked · collect the access pass in ${evidenceLabel(this.mission.country)}`,'warning');
+      }else beginStairs(this,i);
+      return;
+    }
     if(i.type==='threat-search'){this.escapeThreats?.interact(i);return;}
     if(i.type==='seat'){this.sit(i);return;}
     if(i.type.startsWith('china-')){this.objectives?.china?.interact(i);return;}
@@ -420,7 +428,7 @@ export class GameEngine {
     if(i.type==='antidote'){this.antidotes?.use(i);return;}
     if (i.type === 'door') {
       if(i.door.stairwell){
-        if(!i.door.open&&Math.abs(i.door.angle)<.025)i.door.openAngle=this.playerPos.z>i.door.z?Math.PI/2:-Math.PI/2;
+        if(!i.door.open&&Math.abs(i.door.angle)<.025)i.door.openAngle=this.playerPos.z>i.door.z?-Math.PI/2:Math.PI/2;
         this.requestDoor(i.door,!i.door.open);
         this.emitHUD();
         return;
@@ -461,7 +469,7 @@ export class GameEngine {
   }
   canTravelToFloor(dest){return !!this.levels[dest]&&(dest!==3||!!this.mission&&(this.mission.china?this.mission.china.ready:this.mission.type!=='standard'&&this.mission.keys.includes('basement')));}
   travelToFloor(dest){
-    if(!this.mission||!Number.isInteger(dest)||dest<0||dest>=this.levels.length||dest===this.floor)return false;
+    if(!this.mission||!Number.isInteger(dest)||dest<0||dest>=this.levels.length||dest===this.floor||this.levels[this.floor]?.hasLift===false)return false;
     if(dest===3&&this.mission.china&&!this.mission.china.ready){this.notify('Complete your stolen identity, camera and disguise before entering the basement.','warning');return false;}
     if(dest===3&&!this.mission.china&&(this.mission?.type==='standard'||!this.mission?.keys.includes('basement'))){this.notify(`Basement lift locked · collect the access pass in ${evidenceLabel(this.mission.country)}`);return false;}
     const run=this.liftRunState??this.touchInput.sprint;this.keys.clear();this.resetTouch();this.touchInput.sprint=run;this.queuedTouchRay=null;this.captureTime=0;if(this.securityResponse)this.securityResponse.restraining=null;this.cameraObstacleCache=null;const lift=this.hospitals[dest].lift;if(lift){lift.open=true;lift.closeTimer=3.5;setLiftOpening(lift,1);lift.choosing=false;lift.selectionUsed=true;}this.playerPos.set(this.levels[dest].elevator.x,0,lift?lift.faceZ-1.1:this.levels[dest].elevator.z+3);this.player.root.position.copy(this.playerPos);this.yaw=0;this.setFloor(dest);this.audio.sound('door');this.updateCamera(.2,true);this.notify(`${FLOORS[dest]} · ${FLOOR_THEMES[dest]}`);this.emitHUD();return true;
@@ -741,14 +749,17 @@ export class GameEngine {
     this.cameraClearance=snap?fraction:Math.min(fraction,(this.cameraClearance??fraction)+(1-Math.exp(-dt*6))*.12);
     this.camera.position.copy(focus).lerp(orbital,this.cameraClearance);
     const horizontal=Math.hypot(this.camera.position.x-focus.x,this.camera.position.z-focus.z);
-    const close=THREE.MathUtils.clamp((2.4-horizontal)/1.5,0,1);
     const scoped=aiming&&this.weaponKind==='sniper';
-    const ahead=scoped?60:this.mobile&&!aiming?THREE.MathUtils.lerp(1.6,6,close):(aiming?12:4);
-    const lookHeight=this.mobile&&!aiming?THREE.MathUtils.lerp(this.playerPos.y+(this.crouched?1.2:1.6)-.45,focus.y,close):focus.y;
-    const look=focus.clone().setY(lookHeight+this.pitch*(this.mobile&&!aiming?THREE.MathUtils.lerp(2,6,close):ahead)).add(new THREE.Vector3(Math.sin(orbitYaw)*ahead+Math.cos(orbitYaw)*side,0,Math.cos(orbitYaw)*ahead-Math.sin(orbitYaw)*side));
+    const ahead=scoped?60:aiming?12:this.mobile?1.6:4;
+    const lookHeight=focus.y-(this.mobile&&!aiming?.45:0);
+    const look=focus.clone().setY(lookHeight+this.pitch*(this.mobile&&!aiming?2:ahead)).add(new THREE.Vector3(Math.sin(orbitYaw)*ahead+Math.cos(orbitYaw)*side,0,Math.cos(orbitYaw)*ahead-Math.sin(orbitYaw)*side));
+    // Clearance changes the camera's position without changing its lens or
+    // orientation. The old clearance-driven zoom warped the corridor on every
+    // change in distance from a wall, door, window or other obstruction.
+    look.sub(orbital).add(this.camera.position);
     if(this.phoneOpen&&!this.phoneCollapsed&&this.container.clientWidth>=600){const w=this.container.clientWidth,h=this.container.clientHeight;this.camera.setViewOffset(w,h,w*.22,0,w,h);}
     if(this.instrumentView&&this.objectives?.china){const view=this.objectives.china.trayView;const w=this.container.clientWidth,h=this.container.clientHeight;this.camera.setViewOffset(w,h,0,h*.26,w,h);this.camera.position.copy(view.position);this.camera.lookAt(view.target);this.camera.fov=46;this.camera.updateProjectionMatrix();this.player.root.visible=false;return;}
-    this.camera.lookAt(look); this.camera.fov = THREE.MathUtils.lerp(this.camera.fov, scoped?19:THREE.MathUtils.clamp((this.mobile ? (aiming ? 52 : 60)+close*12 : (aiming ? 48 : 58)+close*10)/Math.sqrt(zoom),36,82), Math.min(1, dt * 9)); this.camera.updateProjectionMatrix();
+    this.camera.lookAt(look); this.camera.fov = THREE.MathUtils.lerp(this.camera.fov, scoped?19:THREE.MathUtils.clamp((this.mobile ? (aiming ? 52 : 60) : (aiming ? 48 : 58))/Math.sqrt(zoom),36,82), Math.min(1, dt * 9)); this.camera.updateProjectionMatrix();
     this.updateTorch();
     this.rim.position.copy(focus).add(new THREE.Vector3(0, 1, 0));
     // Hide the avatar as a whole so proximity never overrides hidden glasses,

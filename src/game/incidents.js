@@ -119,7 +119,7 @@ export class HospitalIncidents{
   }
   follow(n){
     const e=this.e,r=n.recruit,now=e.mission.elapsed;this.trackPlayer();
-    if(n.floor!==e.floor){const lift=e.levels[n.floor].elevator;
+    if(n.floor!==e.floor){const lift=e.levels[n.floor].floorAccess;
       if(distance(n.pos,lift)<2){const arrival=e.systems.arrivalSpot(e.floor,n);if(arrival){n.floor=e.floor;n.pos.set(arrival.x,0,arrival.z);n.path=[];r.nextRoute=0;r.routeGoal=null;}}
       else if(now>=(r.nextRoute||0)&&(n.cursor>=n.path.length||!r.routeGoal||distance(r.routeGoal,lift)>.9)){n.activity=null;n.speed=4.5;this.route(n,lift);}return;
     }
@@ -170,7 +170,7 @@ export class HospitalIncidents{
   }
   prepareAlly(n){
     const e=this.e,r=n.recruit,now=e.mission.elapsed;n.activity=null;n.worriedUntil=0;n.evacuating=false;r.weapon.visible=true;n.speed=3.7;
-    if(n.floor!==e.floor){const lift=e.levels[n.floor].elevator;if(distance(n.pos,lift)<2){const arrival=e.systems.arrivalSpot(e.floor,n);if(arrival){n.floor=e.floor;n.pos.set(arrival.x,0,arrival.z);n.path=[];r.nextRoute=0;}}else if(now>=(r.nextRoute||0))this.route(n,lift);return true;}
+    if(n.floor!==e.floor){const lift=e.levels[n.floor].floorAccess;if(distance(n.pos,lift)<2){const arrival=e.systems.arrivalSpot(e.floor,n);if(arrival){n.floor=e.floor;n.pos.set(arrival.x,0,arrival.z);n.path=[];r.nextRoute=0;}}else if(now>=(r.nextRoute||0))this.route(n,lift);return true;}
     const targets=e.npcs.filter(other=>!other.dead&&!other.evacuated&&other.floor===n.floor&&mayHitStaff(e.mission,other));
     let target=null,nearest=Infinity;for(const candidate of targets){const d=distance(n.pos,candidate.pos);if(d<nearest){nearest=d;target=candidate;}}
     if(target){

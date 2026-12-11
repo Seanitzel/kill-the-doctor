@@ -47,7 +47,7 @@ export class SecurityResponse{
   if(!guardAlert(e.mission)){if(n.outsideGuard){n.activity=null;if(!['patrol','return'].includes(n.idlePhase)){n.path=[];n.activity='guard';n.visual.root.rotation.y=0;}return true;}return n.stationary?(n.path=[],n.activity='guard',true):false;}
   n.evacuating=false;if(n.guardSeat&&(n.seated||n.guardSeatMotion)){n.path=[];return true;}if(n.seated)e.systems.stand(n,e.playerPos);n.activity=null;n.seated=false;n.pos.y=0;n.speed=3.1;
   if(this.restraining?.n===n){n.path=[];return true;}
-  if(n.floor!==e.floor){const lift=e.levels[n.floor].elevator;if(dist(n.pos,lift)<2.3){const p=e.systems.arrivalSpot(e.floor,n);if(p){n.floor=e.floor;n.pos.set(p.x,0,p.z);n.path=[];}}else if(e.mission.elapsed>=(n.nextGuardRoute||0)){e.routeNPC(n,lift);n.nextGuardRoute=e.mission.elapsed+1;}return true;}
+  if(n.floor!==e.floor){const lift=e.levels[n.floor].floorAccess;if(dist(n.pos,lift)<2.3){const p=e.systems.arrivalSpot(e.floor,n);if(p){n.floor=e.floor;n.pos.set(p.x,0,p.z);n.path=[];}}else if(e.mission.elapsed>=(n.nextGuardRoute||0)){e.routeNPC(n,lift);n.nextGuardRoute=e.mission.elapsed+1;}return true;}
   if(e.mission.elapsed>=(n.nextGuardRoute||0)){
    let goal=e.playerPos;
    if(!this.clearShot(n)){

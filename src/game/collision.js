@@ -8,11 +8,12 @@ export function footprint(x,z,width,depth,height=1.2,rotation=0,type='furniture'
 // A door owns one mutable broad-phase box. Weak ownership lets retired floors
 // disappear, while repeated crowd/camera checks reuse the same six numbers.
 const doorBounds=new WeakMap();
-export function obstacleBounds(c){
+const doorHandedness=door=>door.pivot.scale?.x===-1?-1:1;
+export function obstacleBounds(c,{angle:doorAngle}={}){
   if(!c.object?.pivot)return c;
-  const d=c.object,angle=d.angle??(d.open?(d.openAngle??-Math.PI/2):0),pivot=d.pivot.position;
+  const d=c.object,angle=doorAngle??d.angle??(d.open?(d.openAngle??-Math.PI/2):0),pivot=d.pivot.position;
   let cached=doorBounds.get(d);if(!cached){cached={angle:NaN,x:NaN,z:NaN,bounds:{minX:0,maxX:0,minZ:0,maxZ:0,minY:0,maxY:2.6,type:'door'}};doorBounds.set(d,cached);}
-  if(cached.angle!==angle||cached.x!==pivot.x||cached.z!==pivot.z){const co=Math.cos(angle),si=Math.sin(angle),x=pivot.x+co*.86,z=pivot.z-si*.86,halfX=(Math.abs(co)*1.72+Math.abs(si)*.1)/2,halfZ=(Math.abs(si)*1.72+Math.abs(co)*.1)/2,b=cached.bounds;b.minX=x-halfX;b.maxX=x+halfX;b.minZ=z-halfZ;b.maxZ=z+halfZ;cached.angle=angle;cached.x=pivot.x;cached.z=pivot.z;}
+  if(cached.angle!==angle||cached.x!==pivot.x||cached.z!==pivot.z){const co=Math.cos(angle),si=Math.sin(angle),side=doorHandedness(d),x=pivot.x+co*.86*side,z=pivot.z-si*.86*side,halfX=(Math.abs(co)*1.72+Math.abs(si)*.1)/2,halfZ=(Math.abs(si)*1.72+Math.abs(co)*.1)/2,b=cached.bounds;b.minX=x-halfX;b.maxX=x+halfX;b.minZ=z-halfZ;b.maxZ=z+halfZ;cached.angle=angle;cached.x=pivot.x;cached.z=pivot.z;}
   return cached.bounds;
 }
 export function circleOverlaps(x,z,r,c){
@@ -54,17 +55,17 @@ export function cameraFraction(anchor,desired,obstacles,radius=.2){
 }
 
 // Exact circle vs oriented door leaf, used while checking the swept arc.
-export function circleOverlapsDoor(x,z,r,door,angle=door.angle){const p=door.pivot.position,c=Math.cos(angle),s=Math.sin(angle),dx=x-p.x,dz=z-p.z,lx=dx*c-dz*s,lz=dx*s+dz*c,nx=Math.max(0,Math.min(1.72,lx)),nz=Math.max(-.04,Math.min(.04,lz));return (lx-nx)**2+(lz-nz)**2<r*r-1e-8;}
+export function circleOverlapsDoor(x,z,r,door,angle=door.angle){const p=door.pivot.position,c=Math.cos(angle),s=Math.sin(angle),dx=x-p.x,dz=z-p.z,lx=(dx*c-dz*s)*doorHandedness(door),lz=dx*s+dz*c,nx=Math.max(0,Math.min(1.72,lx)),nz=Math.max(-.04,Math.min(.04,lz));return (lx-nx)**2+(lz-nz)**2<r*r-1e-8;}
 function rectanglePenetration(x,z,r,minX,maxX,minZ,maxZ){if(x<=minX-r||x>=maxX+r||z<=minZ-r||z>=maxZ+r)return 0;const dx=x-Math.max(minX,Math.min(maxX,x)),dz=z-Math.max(minZ,Math.min(maxZ,z)),squared=dx*dx+dz*dz;if(squared>=r*r)return 0;if(squared>0)return r-Math.sqrt(squared);return r+Math.min(x-minX,maxX-x,z-minZ,maxZ-z);}
-export function bodyPenetration(x,z,r,c){if(c.object?.pivot){const d=c.object,p=d.pivot.position,a=d.angle??0,dx=x-p.x,dz=z-p.z,co=Math.cos(a),si=Math.sin(a);return rectanglePenetration(dx*co-dz*si,dx*si+dz*co,r,0,1.72,-.05,.05);}return rectanglePenetration(x,z,r,c.minX,c.maxX,c.minZ,c.maxZ);}
+export function bodyPenetration(x,z,r,c){if(c.object?.pivot){const d=c.object,p=d.pivot.position,a=d.angle??0,dx=x-p.x,dz=z-p.z,co=Math.cos(a),si=Math.sin(a);return rectanglePenetration((dx*co-dz*si)*doorHandedness(d),dx*si+dz*co,r,0,1.72,-.05,.05);}return rectanglePenetration(x,z,r,c.minX,c.maxX,c.minZ,c.maxZ);}
 
 const doorRayFrom={x:0,y:0,z:0},doorRayTo={x:0,y:0,z:0};
 const doorRayBounds={minX:0,maxX:1.72,minY:0,maxY:2.6,minZ:-.05,maxZ:.05};
 // Camera rays must test the actual rotated leaf. Its world AABB includes empty
 // triangles and can incorrectly place a valid standing player inside a wall.
 export function segmentDoor3D(from,to,door,pad=0){
- const p=door.pivot.position,a=door.angle??0,c=Math.cos(a),s=Math.sin(a);
- let dx=from.x-p.x,dz=from.z-p.z;doorRayFrom.x=dx*c-dz*s;doorRayFrom.y=from.y;doorRayFrom.z=dx*s+dz*c;
- dx=to.x-p.x;dz=to.z-p.z;doorRayTo.x=dx*c-dz*s;doorRayTo.y=to.y;doorRayTo.z=dx*s+dz*c;
+ const p=door.pivot.position,a=door.angle??0,c=Math.cos(a),s=Math.sin(a),side=doorHandedness(door);
+ let dx=from.x-p.x,dz=from.z-p.z;doorRayFrom.x=(dx*c-dz*s)*side;doorRayFrom.y=from.y;doorRayFrom.z=dx*s+dz*c;
+ dx=to.x-p.x;dz=to.z-p.z;doorRayTo.x=(dx*c-dz*s)*side;doorRayTo.y=to.y;doorRayTo.z=dx*s+dz*c;
  return segmentHit3D(doorRayFrom,doorRayTo,doorRayBounds,pad);
 }

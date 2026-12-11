@@ -26,6 +26,9 @@ export function fitPremium(model,person,item,h){
   // Continuous, weighted body shell; an actual fitted suit rather than a flat overlay.
   top.visible=false;
   if(id==='latex'){
+   for(const body of meshes.filter(mesh=>mesh.material?.name==='Wolf3D_Body')){
+    body.material.map=null;
+   }
    fitLatexSuit(model,{hips,neck,shoulder,point,skin,coordinates,inverseSkinMatrix,skinned,mat,fabric});
    fitSuitSleeves(model,top,fabric,fabric);
   }else{

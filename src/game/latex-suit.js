@@ -23,8 +23,8 @@ export function fitLatexSuit(model,{hips,neck,shoulder,point,skin,coordinates,in
   const thigh={Left:point(model,'LeftUpLeg'),Right:point(model,'RightUpLeg')};
   const join=hips.y-.088,zipStop=shoulder.y-.205,collar=neck.y-.018;
   const rows=[
-    [join,.169,.097,hips.z],[hips.y-.04,.174,.108,hips.z],
-    [hips.y+.025,.163,.111,hips.z],[hips.y+.112,.112,.088,hips.z-.011],
+    [join,.152,.085,hips.z+.008],[hips.y-.04,.163,.103,hips.z+.003],
+    [hips.y+.025,.157,.101,hips.z],[hips.y+.112,.112,.088,hips.z-.011],
     [zipStop,.121,.099,hips.z-.023],[shoulder.y-.137,.137,.102,neck.z+.014],
     [shoulder.y-.065,.141,.093,neck.z+.008],[shoulder.y+.006,.131,.062,neck.z+.009],
     [collar,.060,.049,neck.z+.009],
@@ -39,8 +39,11 @@ export function fitLatexSuit(model,{hips,neck,shoulder,point,skin,coordinates,in
     const bust=Math.exp(-sq((y-shoulder.y+.123)/.083));
     const pair=Math.exp(-sq((x-.064)/.048))+Math.exp(-sq((x+.064)/.048));
     const sternum=Math.exp(-sq(x/.023));
-    const z=center+Math.sin(angle)*(depth+offset)+front*bust*(.102*pair-.021*sternum);
-    const hipHeight=(1-T.MathUtils.smoothstep(y,join,hips.y+.035))*.041*Math.abs(Math.cos(angle));
+    const rear=Math.max(0,-Math.sin(angle));
+    const seat=Math.exp(-sq((y-hips.y+.022)/.069));
+    const glutes=Math.exp(-sq((x-.077)/.054))+Math.exp(-sq((x+.077)/.054));
+    const z=center+Math.sin(angle)*(depth+offset)+front*bust*(.102*pair-.021*sternum)-.018*rear*seat*glutes;
+    const hipHeight=(1-T.MathUtils.smoothstep(y,join,hips.y+.035))*.025*Math.abs(Math.cos(angle));
     return [x,y+hipHeight,z];
   }
   function frontGap(t){
@@ -52,7 +55,7 @@ export function fitLatexSuit(model,{hips,neck,shoulder,point,skin,coordinates,in
   function weights(p){
     const blend=T.MathUtils.smoothstep(p.y,hips.y+.025,shoulder.y-.063);
     const neckWeight=T.MathUtils.smoothstep(p.y,shoulder.y-.014,collar+.009);
-    const upperLeg=.39*(1-T.MathUtils.smoothstep(p.y,join+.023,hips.y+.01));
+    const upperLeg=.52*(1-T.MathUtils.smoothstep(p.y,join,hips.y+.018));
     if(upperLeg>0){
       const left=T.MathUtils.smoothstep(p.x,-.071,.071);
       return [['Hips',1-upperLeg],['LeftUpLeg',upperLeg*left],['RightUpLeg',upperLeg*(1-left)]];
@@ -128,19 +131,26 @@ export function fitLatexSuit(model,{hips,neck,shoulder,point,skin,coordinates,in
     let ring=right?[...hip.slice(0,columns/2+1),...seam.slice(1)]:[...hip.slice(columns/2),...seam.slice(0,-1).reverse()];
     const upper=thigh[side],knee=point(model,side+'Leg'),ankle=point(model,side+'Foot');
     const profile=[
-      [join-.105,.084,.096,upper.clone().lerp(knee,.36)],
-      [knee.y+.20,.074,.079,upper.clone().lerp(knee,.53)],
-      [knee.y+.045,.059,.066,knee],
-      [knee.y-.075,.055,.058,knee.clone().lerp(ankle,.16)],
-      [ankle.y+.155,.052,.054,knee.clone().lerp(ankle,.65)],
-      [ankle.y+.025,.041,.043,ankle],
-    ];
+      [join-.095,.080,.089,-.006],
+      [knee.y+.20,.072,.077,0],
+      [knee.y+.075,.063,.068,.002],
+      [knee.y,.054,.059,.005],
+      [knee.y-.085,.052,.057,-.004],
+      [ankle.y+.185,.047,.051,-.012],
+      [ankle.y+.085,.040,.044,-.005],
+      [ankle.y+.025,.038,.041,0],
+    ].map(([y,rx,rz,offset])=>{
+      const [from,to]=y>knee.y?[upper,knee]:[knee,ankle];
+      const axis=from.clone().lerp(to,T.MathUtils.clamp((from.y-y)/(from.y-to.y),0,1));
+      axis.z+=offset;
+      return [y,rx,rz,axis];
+    });
     for(const [section,[y,rx,rz,axis]] of profile.entries()){
       const lower=1-T.MathUtils.smoothstep(y,knee.y-.09,knee.y+.10),pelvis=.23*T.MathUtils.smoothstep(y,knee.y+.16,join);
       const blend=[['Hips',pelvis],[side+'UpLeg',(1-pelvis)*(1-lower)],[side+'Leg',(1-pelvis)*lower]];
-      const top=ring,subdivisions=section===0?12:1;
+      const top=ring,subdivisions=section===0?12:4;
       for(let step=1;step<=subdivisions;step++){
-        const fraction=step/subdivisions,round=T.MathUtils.smoothstep(fraction,0,1),next=[];
+        const fraction=step/subdivisions,round=section===0?T.MathUtils.smoothstep(fraction,0,1):fraction,next=[];
         for(let col=0;col<columns;col++){
           const angle=start+col/columns*Math.PI*2;
           const leg=[axis.x+Math.cos(angle)*rx,y,axis.z+Math.sin(angle)*rz];
@@ -196,18 +206,13 @@ function extendNeckSkin(model,skin,neck,{coordinates,inverseSkinMatrix,contour,w
 
   const positions=[],originalNormals=[],texcoords=[],joints=[],influences=[],skinBlend=[],indices=Array.from(source.index.array);
   const lowerNeck=Math.min(...rim.map(item=>item.point.y));
-  // The GLB atlas paints part of the stock shirt onto the base of the neck.
-  // Blend that part to a clean sample of the avatar's own front-neck albedo.
-  const sample=points.reduce((best,p,index)=>{
-    const score=p.z-2*Math.abs(p.x-neck.x)-4*Math.abs(p.y-lowerNeck-.067);
-    return score>best.score?{index,score}:best;
-  },{index:0,score:-Infinity});
-  const cleanUV=new T.Vector2().fromBufferAttribute(uv,sample.index);
+  // Preserve the detailed face atlas. The chest and adjoining neck share
+  // neutral albedo, so the avatar's selected material colour is exact there.
   for(let i=0;i<count;i++){
     positions.push(position.getX(i),position.getY(i),position.getZ(i));
     originalNormals.push(normal.getX(i),normal.getY(i),normal.getZ(i));
     texcoords.push(uv.getX(i),uv.getY(i));
-    skinBlend.push(1-T.MathUtils.smoothstep(points[i].y,lowerNeck+.04,lowerNeck+.10));
+    skinBlend.push(1-T.MathUtils.smoothstep(points[i].y,lowerNeck+.062,lowerNeck+.114));
     for(let component=0;component<4;component++){
       joints.push(skinIndex.getComponent(i,component));influences.push(skinWeight.getComponent(i,component));
     }
@@ -215,7 +220,7 @@ function extendNeckSkin(model,skin,neck,{coordinates,inverseSkinMatrix,contour,w
 
   const stretchFrom=.75,subdivisions=3,sections=[];
   const bones=new Map(skin.skeleton.bones.map((bone,index)=>[bone.name,index]));
-  const texel=cleanUV.toArray();
+  const texel=[0,0];
   for(let i=0;i<rim.length;i++){
     const a=rim[i],b=rim[(i+1)%rim.length];
     for(let k=0;k<subdivisions;k++){
@@ -299,15 +304,14 @@ function extendNeckSkin(model,skin,neck,{coordinates,inverseSkinMatrix,contour,w
   geometry.computeBoundingSphere();
   const material=skin.material;
   material.onBeforeCompile=shader=>{
-    shader.uniforms.cleanNeckUV={value:cleanUV};
     shader.vertexShader=shader.vertexShader
       .replace('#include <common>','#include <common>\nattribute float neckSkinBlend;\nvarying float vNeckSkinBlend;')
       .replace('#include <begin_vertex>','#include <begin_vertex>\nvNeckSkinBlend = neckSkinBlend;');
     shader.fragmentShader=shader.fragmentShader
-      .replace('#include <common>','#include <common>\nuniform vec2 cleanNeckUV;\nvarying float vNeckSkinBlend;')
+      .replace('#include <common>','#include <common>\nvarying float vNeckSkinBlend;')
       .replace('#include <map_fragment>',T.ShaderChunk.map_fragment.replace(
         'diffuseColor *= sampledDiffuseColor;',
-        'diffuseColor *= mix(sampledDiffuseColor, texture2D(map, cleanNeckUV), vNeckSkinBlend);'
+        'diffuseColor *= mix(sampledDiffuseColor, vec4(1.0), vNeckSkinBlend);'
       ));
   };
 }

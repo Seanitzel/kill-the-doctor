@@ -285,7 +285,9 @@ export class GameEngine {
     if(!country.default){this.materials.stripe.color.set(palette.accent);this.materials.blue.color.set(palette.accent).multiplyScalar(.72);this.materials.trim.color.set(palette.accent).multiplyScalar(.39);this.materials.wall.color.set(palette.wall).lerp(new THREE.Color(palette.accent),.045+(country.index%4)*.012);}
     this.interiorStyle=createInterior(this.materials,this.mission);if(this.interiorStyle)this.materials=this.interiorStyle.materials;
     for(const layout of this.levels){const h=buildHospital(layout,this.materials,country,this.interiorStyle?.profile,{infiltration:!!this.mission?.china,story:this.mission?.playMode==='story'&&!this.mission.terror&&this.mission.mode!=='terror'});this.hospitals.push(h);this.scene.add(h.group);yield layout.floor;}
-    if(!motionLighting(this.mission)){this.steadyLighting=new SteadyLighting(this);for(const h of this.hospitals)this.steadyLighting.install(h.group);this.steadyLighting.install(this.player?.root);}
+    this.steadyLighting=new SteadyLighting(this,{fixed:!motionLighting(this.mission)});
+    for(const h of this.hospitals)this.steadyLighting.install(h.group);
+    this.steadyLighting.install(this.player?.root);
     this.navLayouts=this.levels.map((l,i)=>makeNavigation(l,this.hospitals[i].colliders));this.siteId=country.id;this.siteExpanded=expanded;this.siteSignature=signature;this.cameraObstacleCache=null;this.nearestFixtures=[];this.renderer.renderLists.dispose();
   }
   prepareCountry(country){for(const _ of this.countryBatches(country)){} }

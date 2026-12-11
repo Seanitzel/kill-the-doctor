@@ -294,7 +294,7 @@ export class GameEngine {
 
   setFloor(floor) {
     const previousFloor = this.hospitals[this.floor];
-    this.floor = floor;trimMirrorMemory(this.hospitals,floor,this.playerPos); this.antidotes?.update(); syncStairFloors(this);
+    this.floor = floor;trimMirrorMemory(this.hospitals,floor); this.antidotes?.update(); syncStairFloors(this);
     this.npcs.forEach(n => n.visual.root.visible = !n.hiddenDormant&&n.floor === floor && !n.evacuated);
     if (this.mobile && previousFloor?.group.visible === false) {
       releaseHiddenFloorGraphics(previousFloor.group, this.scene);
@@ -896,7 +896,7 @@ export class GameEngine {
   }
   updateEnvironment(dt) {
     for(const rotor of this.hospitals[this.floor]?.group.userData.fanRotors||[])rotor.rotation.y=this.time*1.4;
-    if(this.mission.elapsed>=(this.nextMirrorTrim||0)){trimMirrorMemory(this.hospitals,this.floor,this.playerPos);this.nextMirrorTrim=this.mission.elapsed+1;}
+    if(this.mission.elapsed>=(this.nextMirrorTrim||0)){trimMirrorMemory(this.hospitals,this.floor);this.nextMirrorTrim=this.mission.elapsed+1;}
     if(this.phoneOpen&&!canTakeBreak(this)){this.setPhoneOpen(false);this.hooks.closePhone?.();}
     this.updateExterior();
     for(const [floor,hospital] of (this.hospitals||[]).entries()){const lift=hospital.lift;if(!lift)continue;const current=floor===this.floor,player=current?this.playerPos:{x:999,z:999},inside=lift.departingDoctor?false:liftAutoClose(lift,dt,player,this.npcs,floor);if(current&&!inside&&this.playerPos.z>lift.faceZ+.5)lift.choosing=false;setLiftOpening(lift,THREE.MathUtils.damp(lift.amount,lift.open?1:0,5,dt));if(current&&inside&&lift.amount>.85&&!lift.choosing&&!lift.selectionUsed){lift.choosing=true;this.hooks.lift?.(floor);}}

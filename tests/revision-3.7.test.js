@@ -69,7 +69,16 @@ test('China props detach and remove only their own collision surfaces on disposa
 });
 
 import{trimMirrorMemory}from'../src/game/mirrors.js';
-test('higher resolution mirrors release distant and inactive-floor render targets instead of retaining every bathroom',()=>{const target=()=>({width:1536,height:900,setSize(w,h){this.width=w;this.height=h;}}),make=(x,z)=>{const o=new T.Object3D(),t=target();o.position.set(x,1.6,z);o.getRenderTarget=()=>t;return o;},near=make(1,1),far=make(19,10),upper=make(1,1),h=[{bathrooms:[{mirrors:[near,far]}]},{bathrooms:[{mirrors:[upper]}]}];trimMirrorMemory(h,0,{x:0,z:0});assert.equal(near.getRenderTarget().width,1536);assert.equal(far.getRenderTarget().width,64);assert.equal(upper.getRenderTarget().width,64);trimMirrorMemory(h,1,{x:1,z:1});assert.equal(near.getRenderTarget().width,64);});
+test('mirror memory trims every inactive floor while the current floor uses view recency',()=>{
+ const calls=[];
+ const mirror=name=>({userData:{trimReflection:inactive=>calls.push([name,inactive])}});
+ const floors=[{bathrooms:[{mirrors:[mirror('near'),mirror('far')]}]},{bathrooms:[{mirrors:[mirror('upper')]}]}];
+ trimMirrorMemory(floors,0);
+ assert.deepEqual(calls,[['near',false],['far',false],['upper',true]]);
+ calls.length=0;
+ trimMirrorMemory(floors,1);
+ assert.deepEqual(calls,[['near',true],['far',true],['upper',false]]);
+});
 
 import{securityAlert}from'../src/game/systems.js';
 test('quiet China escape does not identify the disguised player to public security until a witness reports a weapon',()=>{const m=china();ready(m);m.beginEscape(30);assert.equal(securityAlert(m),false);m.policeAlert=true;assert.equal(securityAlert(m),true);const ordinary={state:'escape',suspicion:30};assert.equal(securityAlert(ordinary),true);});

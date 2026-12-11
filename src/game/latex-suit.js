@@ -19,7 +19,7 @@ function neckRim(skin,points){
   return [...rim.values()];
 }
 
-export function fitLatexSuit(model,{hips,neck,shoulder,point,skin,coordinates,inverseSkinMatrix,skinned,mat,fabric}){
+export function fitLatexSuit(model,{hips,neck,shoulder,point,skin,bottom,coordinates,inverseSkinMatrix,skinned,mat,fabric}){
   const thigh={Left:point(model,'LeftUpLeg'),Right:point(model,'RightUpLeg')};
   const join=hips.y-.088,zipStop=shoulder.y-.205,collar=neck.y-.018;
   const rows=[
@@ -171,7 +171,9 @@ export function fitLatexSuit(model,{hips,neck,shoulder,point,skin,coordinates,in
     }
   }
   suit.smoothAround(join,.114);
-  const bodysuit=skinned(suit.geometry(),(_,i)=>suit.vertexWeights[i],fabric,'continuous latex bodysuit');
+  const geometry=suit.geometry();
+  if(bottom)fitSeat(geometry,coordinates(bottom,model).points,hips);
+  const bodysuit=skinned(geometry,(_,i)=>suit.vertexWeights[i],fabric,'continuous latex bodysuit');
   bodysuit.userData.connectedHips=true;
 
   extendNeckSkin(model,skin,neck,{coordinates,inverseSkinMatrix,contour,weights,steps});
@@ -192,6 +194,26 @@ export function fitLatexSuit(model,{hips,neck,shoulder,point,skin,coordinates,in
   skinned(zipper.geometry(),(_,i)=>zipper.vertexWeights[i],metal,'zipper teeth');
 }
 
+// Use the original fitted trousers as a reference for the seated volume.
+// Apply the contour to the linked suit vertices through both upper thighs.
+function fitSeat(geometry, reference, hips) {
+  const hipBand=reference.filter(p=>Math.abs(p.y-hips.y+.018)<.06);
+  if(!hipBand.length)return;
+  const back=hipBand.filter(p=>Math.abs(p.x)>.036&&Math.abs(p.x)<.14);
+  const rearDepth=Math.min(.032,(hips.z-Math.min(...back.map(p=>p.z),hips.z))*.26);
+  const hipWidth=Math.max(0,Math.max(...hipBand.map(p=>Math.abs(p.x)))-.16)*.54;
+  const position=geometry.attributes.position;
+  for(let i=0;i<position.count;i++){
+    const x=position.getX(i),y=position.getY(i),z=position.getZ(i);
+    const height=y-hips.y;
+    const seat=Math.exp(-((height+.048)**2)/.074**2);
+    const cheek=Math.exp(-((Math.abs(x)-.072)**2)/.049**2);
+    const rear=T.MathUtils.smoothstep(hips.z-z,.025,.087);
+    const side=T.MathUtils.smoothstep(Math.abs(x),.052,.152);
+    position.setXYZ(i,x+Math.sign(x)*hipWidth*seat*side,y,z-rearDepth*seat*cheek*rear);
+  }
+}
+
 // Extend the avatar's original indexed skin through the opening. The original
 // neck rim becomes the last row of the chest, with the same joints and normals.
 function extendNeckSkin(model,skin,neck,{coordinates,inverseSkinMatrix,contour,weights,steps}){
@@ -205,14 +227,13 @@ function extendNeckSkin(model,skin,neck,{coordinates,inverseSkinMatrix,contour,w
   if(rim.length<3)return;
 
   const positions=[],originalNormals=[],texcoords=[],joints=[],influences=[],skinBlend=[],indices=Array.from(source.index.array);
-  const lowerNeck=Math.min(...rim.map(item=>item.point.y));
-  // Preserve the detailed face atlas. The chest and adjoining neck share
-  // neutral albedo, so the avatar's selected material colour is exact there.
+  // The neck and chest are one continuous surface with the selected skin
+  // albedo. Fade into the original facial detail above the jaw.
   for(let i=0;i<count;i++){
     positions.push(position.getX(i),position.getY(i),position.getZ(i));
     originalNormals.push(normal.getX(i),normal.getY(i),normal.getZ(i));
     texcoords.push(uv.getX(i),uv.getY(i));
-    skinBlend.push(1-T.MathUtils.smoothstep(points[i].y,lowerNeck+.062,lowerNeck+.114));
+    skinBlend.push(1-T.MathUtils.smoothstep(points[i].y,neck.y+.036,neck.y+.098));
     for(let component=0;component<4;component++){
       joints.push(skinIndex.getComponent(i,component));influences.push(skinWeight.getComponent(i,component));
     }
@@ -311,7 +332,11 @@ function extendNeckSkin(model,skin,neck,{coordinates,inverseSkinMatrix,contour,w
       .replace('#include <common>','#include <common>\nvarying float vNeckSkinBlend;')
       .replace('#include <map_fragment>',T.ShaderChunk.map_fragment.replace(
         'diffuseColor *= sampledDiffuseColor;',
-        'diffuseColor *= mix(sampledDiffuseColor, vec4(1.0), vNeckSkinBlend);'
+        // Normalize the atlas' neutral gray so it adds facial detail without
+        // darkening the whole face against the selected neck/chest albedo.
+        'vec3 detail = min(sampledDiffuseColor.rgb / 0.70, vec3(1.0));\n' +
+        'diffuseColor.rgb *= mix(detail, vec3(1.0), vNeckSkinBlend);\n' +
+        'diffuseColor.a *= sampledDiffuseColor.a;'
       ));
   };
 }

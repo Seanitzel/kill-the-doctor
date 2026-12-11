@@ -12,6 +12,7 @@ test('iPhone can select every new public floor without losing the active assignm
  for(const floor of[1,2,4,5,0]){
   await page.evaluate(async()=>{const e=window.__ktd.engine,{setLiftOpening}=await import('/src/game/lift-doors.js'),lift=e.hospitals[e.floor].lift;e.playerPos.set(lift.x,0,lift.faceZ+2);e.updateEnvironment(4);lift.open=true;setLiftOpening(lift,1);e.playerPos.set(lift.x,0,lift.faceZ-1.1);e.updateEnvironment(.05);e.emitHUD();});
   await expect(page.getByRole('heading',{name:'Choose your floor.'})).toBeVisible();await page.evaluate(()=>window.__ktd.engine.keys.add('KeyW'));await page.locator('.lift-floors button').filter({hasText:names[floor]}).tap();
+  await page.waitForFunction(floor=>window.__ktd.engine.floor===floor,floor);
   const row=await page.evaluate(()=>{const e=window.__ktd.engine;return{floor:e.floor,same:e.mission===window.__qaMission,elapsed:e.mission.elapsed,key:e.mission.keys.includes('preserved-test-key'),input:e.keys.size,error:e.runtimeFailed};});expect(row).toMatchObject({floor,same:true,elapsed:72,key:true,input:0,error:false});
   await expect(page.locator('.minimap svg.hospital-map')).toHaveAttribute('aria-label',new RegExp(names[floor],'i'));
  }

@@ -38,3 +38,35 @@ test('country relief panels touch the actual atrium walls instead of floating ne
 test('contact laughter caption is unsettling rather than a short nervous laugh',()=>{
  let caption;const e={floor:0,playerPos:{x:0,z:0},mission:{elapsed:10,random:()=>.5},audio:{laugh(){}},hooks:{soundCaption:t=>caption=t}},n={name:'Jamie Cole',id:'jamie',floor:0,pos:{x:1,z:0},person:{gender:'male'},recruit:{}};const incidents=new HospitalIncidents(e);assert.equal(incidents.playLaugh(n),true);assert.match(caption,/unsettling laugh/);assert.doesNotMatch(caption,/nervous/i);
 });
+
+test('the stairwell has a solid return between the old tile edge and the door on each floor',()=>{
+ const m=materials();
+ try{
+  for(const {floor,expanded,hasLift} of [{floor:0,expanded:true,hasLift:true},{floor:5,expanded:true,hasLift:true},{floor:3,expanded:false,hasLift:false}]){
+   const layout=makeLayout(floor,0,expanded,floor===3,hasLift);
+   const hospital=canvas(()=>buildHospital(layout,m));
+   try{
+    hospital.group.updateMatrixWorld(true);
+    const {x,z}=layout.stairDoor;
+    const origin=new T.Vector3(x+2.5,2.35,z-.58);
+    const ray=new T.Raycaster(origin,new T.Vector3(-1,0,0),0,2);
+    assert.ok(ray.intersectObject(hospital.stairwell,true).some(hit=>hit.object.material===m.wall));
+    assert.ok(hospital.stairColliders.some(c=>c.type==='wall'&&c.minX<origin.x-1&&c.maxX>origin.x-1&&c.minZ<origin.z&&c.maxZ>origin.z));
+   }finally{disposeHospital(hospital,m);}
+  }
+ }finally{Object.values(m).forEach(material=>material.dispose());}
+});
+
+test('lift jambs meet the header and the separation line stays clear of both leaf faces',()=>{
+ const m=materials(),hospital=canvas(()=>buildHospital(makeLayout(0),m));
+ try{
+  const h=hospital.group.getObjectByName('Lift door header');
+  const jambs=h.parent.children.filter(child=>child.name==='Lift brushed-steel jamb');
+  assert.equal(jambs.length,2);
+  for(const jamb of jambs)
+    assert.ok(Math.abs(jamb.position.y+jamb.scale.y/2-(h.position.y-h.scale.y/2))<1e-6);
+  const seam=hospital.lift.leaves[0].userData.seam;
+  assert.equal(seam.children.length,2);
+  assert.ok(seam.children.every(line=>line.geometry.type==='PlaneGeometry'&&Math.abs(line.position.z)>.5));
+ }finally{disposeHospital(hospital,m);Object.values(m).forEach(material=>material.dispose());}
+});

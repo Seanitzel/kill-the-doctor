@@ -51,7 +51,16 @@ export function createInterior(base,mission){
  const map=finishTexture(profile);maps.push(map);materials.floor.map=map;materials.floor.color.set('#ffffff');materials.floor.roughness=profile.worn||profile.grainy?.84:profile.flooring?.includes('marble')?.28:.46;materials.floor.metalness=0;if(profile.grainy){materials.floor.bumpMap=map;materials.floor.bumpScale=.012;}
  if(profile.plainCeiling){materials.ceiling.map=null;materials.ceiling.color.set(profile.plainCeiling);}
  else if(profile.ceiling||profile.ceilingColor){const ceiling=finishTexture(profile,true);maps.push(ceiling);materials.ceiling.map=ceiling;materials.ceiling.color.set('#ffffff');}
- if(profile.country==='romania'||mission.country.id==='romania'){materials.ceiling.metalness=.38;materials.ceiling.roughness=.3;materials.ceiling.emissive?.set('#78561c');materials.ceiling.emissiveIntensity=.13;}
+ if(mission.country.id==='romania'){
+  const ceiling=materials.ceiling;
+  ceiling.metalness=.38;ceiling.roughness=.3;ceiling.emissive?.set('#78561c');ceiling.emissiveIntensity=.13;
+  // The finish keeps its gold diffuse and emissive response. Fixture glare
+  // was a separate white specular lobe, strongest at corridor viewing angles.
+  ceiling.onBeforeCompile=shader=>{
+   shader.fragmentShader=shader.fragmentShader.replace('#include <lights_fragment_end>',
+    '#include <lights_fragment_end>\nreflectedLight.directSpecular = vec3(0.0);');
+  };
+ }
  finishReflections(materials,mission.country.id);
  const art=interiorArt(materials,mission.country.id,maps);
  materials.light.emissive?.set(mission.country.id==='romania'?'#ffe3b5':profile.worn?'#f4e7ce':'#d5e9f4');

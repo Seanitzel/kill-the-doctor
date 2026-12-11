@@ -29,7 +29,7 @@ export function fitPremium(model,person,item,h){
    for(const body of meshes.filter(mesh=>mesh.material?.name==='Wolf3D_Body')){
     body.material.map=null;
    }
-   fitLatexSuit(model,{hips,neck,shoulder,point,skin,coordinates,inverseSkinMatrix,skinned,mat,fabric});
+   fitLatexSuit(model,{hips,neck,shoulder,point,skin,bottom,coordinates,inverseSkinMatrix,skinned,mat,fabric});
    fitSuitSleeves(model,top,fabric,fabric);
   }else{
    const waist=female?radius*.80:radius*.94;

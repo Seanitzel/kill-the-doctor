@@ -25,7 +25,7 @@ export class JoinedWalls{
     }
    }
   }
-  const meshes=[];buffers.forEach((buffer,i)=>{if(!buffer.positions.length)return;const geometry=new T.BufferGeometry();geometry.setAttribute('position',new T.Float32BufferAttribute(buffer.positions,3));geometry.setAttribute('normal',new T.Float32BufferAttribute(buffer.normals,3));geometry.setAttribute('uv',new T.Float32BufferAttribute(buffer.uvs,2));geometry.setIndex(buffer.indices);geometry.computeBoundingSphere();const mesh=new T.Mesh(geometry,this.materials[i]);mesh.name='Joined hospital wall surfaces';mesh.castShadow=true;mesh.receiveShadow=true;parent.add(mesh);meshes.push(mesh);});
+  const meshes=[];buffers.forEach((buffer,i)=>{if(!buffer.positions.length)return;const geometry=new T.BufferGeometry();geometry.setAttribute('position',new T.Float32BufferAttribute(buffer.positions,3));geometry.setAttribute('normal',new T.Float32BufferAttribute(buffer.normals,3));geometry.setAttribute('uv',new T.Float32BufferAttribute(buffer.uvs,2));geometry.setIndex(buffer.indices);geometry.computeBoundingSphere();const mesh=new T.Mesh(geometry,this.materials[i]);mesh.name='Joined hospital wall surfaces';mesh.castShadow=!mesh.material.transparent||mesh.material.depthWrite;mesh.receiveShadow=true;parent.add(mesh);meshes.push(mesh);});
   parent.userData.wallSurfaceStats={modules:this.boxes.length,quads,drawCalls:meshes.length};this.boxes=[];this.materials=[];return meshes;
  }
 }

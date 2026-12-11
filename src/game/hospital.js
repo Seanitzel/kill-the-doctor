@@ -24,12 +24,30 @@ export function buildLift(layout,m){
   const box=(name,mat,size,pos)=>{const object=mesh('box',mat,size,pos,group);object.name=name;return object;};
   // Recess the cabin behind the corridor portal, with physical sliding leaves.
   box('Lift cabin floor',m.dark,[2.5,.05,2.85],[x,.015,faceZ-1.4]);box('Lift cabin back wall',m.steel,[2.5,2.75,.10],[x,1.375,faceZ-2.78]);for(const side of [-1,1])box('Lift cabin side wall',m.steel,[.08,2.75,2.8],[x+side*1.28,1.375,faceZ-1.4]);box('Lift cabin light',m.light,[1.4,.035,1.6],[x,2.73,faceZ-1.35]);
+  const headerY=2.745,headerHeight=.115,jambHeight=headerY-headerHeight/2;
   const leaves=[];
   for(const side of [-1,1]){
-    box('Lift brushed-steel jamb',m.steel,[.10,2.80,.13],[x+side*1.31,1.40,faceZ+.065]);
-    const leaf=box(side<0?'Lift left sliding door':'Lift right sliding door',m.steel,[1.24,2.63,.045],[x+side*.62,1.345,faceZ+.060]);leaf.userData.side=side;if(side<0){const seam=mesh('box',m.dark,[.008/1.24,1,.12],[.497,0,.53],leaf);seam.name='Lift central separation seam';leaf.userData.seam=seam;}leaf.userData.bodyBounds=footprint(x+side*.62,faceZ+.06,1.24,.07,2.7,0,'lift-door');leaf.userData.bodyBounds.dynamic=true;leaves.push(leaf);
+    box('Lift brushed-steel jamb',m.steel,[.10,jambHeight,.13],[x+side*1.31,jambHeight/2,faceZ+.065]);
+    const leaf=box(side<0?'Lift left sliding door':'Lift right sliding door',m.steel,[1.24,2.63,.045],[x+side*.62,1.345,faceZ+.060]);
+    leaf.userData.side=side;
+    if(side<0){
+      const seam=new THREE.Group();
+      seam.position.x=.5-.005/1.24;
+      seam.scale.x=.01/1.24;
+      seam.name='Lift central separation seam';
+      for(const face of [-1,1]){
+        const line=mesh('plane',m.dark,[1,.99,1],[0,0,face*.58],seam);
+        line.rotation.y=face<0?Math.PI:0;
+        line.castShadow=false;
+      }
+      leaf.add(seam);
+      leaf.userData.seam=seam;
+    }
+    leaf.userData.bodyBounds=footprint(x+side*.62,faceZ+.060,1.24,.07,2.7,0,'lift-door');
+    leaf.userData.bodyBounds.dynamic=true;
+    leaves.push(leaf);
   }
-  box('Lift door header',m.steel,[2.72,.115,.13],[x,2.745,faceZ+.065]);
+  box('Lift door header',m.steel,[2.72,headerHeight,.13],[x,headerY,faceZ+.065]);
   group.userData.lift={x,faceZ,leaves,open:false,amount:0,selectionUsed:false,choosing:false};
   box('Lift threshold',m.steel,[2.72,.035,.19],[x,.025,faceZ+.085]);
   box('Lift overhead sign backing',m.dark,[3.30,.50,.025],[x,3.08,faceZ-.015]);
@@ -40,6 +58,15 @@ export function buildLift(layout,m){
   box('Lift call indicator',m.light,[.035,.018,.009],[x+1.55,1.39,faceZ+.042]);
   const floor=sign(FLOOR_CODES[layout.floor],'CALL',.25,.33);floor.name='Lift floor indicator';floor.position.set(x+1.55,1.77,faceZ);group.add(floor);const wallNumber=sign(FLOOR_CODES[layout.floor],'FLOOR',.65,.92,{background:'#203b4a',color:'#e1edf0',center:true,fontSize:740,subFontSize:110});wallNumber.name='Large floor number left of elevator';wallNumber.position.set(x-1.92,1.72,faceZ+.03);group.add(wallNumber);
   return group;
+}
+function buildEntranceLeaf(parent,glass,frame,{x,z,bar,heights,railDepth}){
+  const leaf=new THREE.Group();
+  leaf.position.set(x,0,z);
+  parent.add(leaf);
+  mesh('box',glass,[3,2.7,.06],[0,1.4,0],leaf).castShadow=false;
+  for(const side of [-1,1])mesh('box',frame,[bar,2.7,railDepth],[side*(1.5-bar/2),1.4,0],leaf);
+  for(const y of heights)mesh('box',frame,[3-2*bar,bar,railDepth],[0,y,0],leaf);
+  return leaf;
 }
 function buildDoorLeaf(w,m){
   const pivot=new THREE.Group();
@@ -121,10 +148,10 @@ export function buildHospital(layout, m, site=null, interior=null, {story=!!inte
       wallCube(m.steel,x,3.61,z,sx,.06,sz);
     }else if (window) {
       wallCube(m.lowerWall||m.wall, x, WINDOW_SILL/2, z, sx, WINDOW_SILL, sz); wallCube(m.wall, x, WINDOW_HEAD+WINDOW_HEADER_HEIGHT/2, z, sx, WINDOW_HEADER_HEIGHT, sz);
-      wallCube(m.glass, x, 1.87, z, sx, 1.46, sz);
+      wallCube(m.glass, x, (WINDOW_SILL+WINDOW_HEAD)/2, z, horizontal?length:.065, WINDOW_HEAD-WINDOW_SILL, horizontal?.065:length);
       wallCube(m.steel, x, 1.14, z, horizontal ? length : .21, .035, horizontal ? .21 : length);
       wallCube(m.steel, x, 2.62, z, horizontal ? length : .21, .035, horizontal ? .21 : length);
-      wallCube(m.steel, x, 1.87, z, horizontal ? .04 : .2, 1.5, horizontal ? .2 : .04);
+      wallCube(m.steel, x, 1.88, z, horizontal ? .04 : .20, 1.45, horizontal ? .20 : .04);
     } else if(m.lowerWall){const lower=interior?.lowerHeight||1.12;wallCube(m.lowerWall,x,lower/2,z,sx,lower,sz);wallCube(m.wall,x,(lower+3.64)/2,z,sx,3.64-lower,sz);}else wallCube(m.wall, x, 1.82, z, sx, 3.64, sz);
     wallCube(m.trim, x, .08, z, horizontal ? length : .22, .16, horizontal ? .22 : length);
     wallCube(m.stripe, x, 1.03, z, horizontal ? length : .22, .13, horizontal ? .22 : length);
@@ -142,7 +169,14 @@ export function buildHospital(layout, m, site=null, interior=null, {story=!!inte
     const walls=w.stairwell?stairWalls:joinedWalls;
     if (!w.door) {
       const hall=!w.exterior&&[-1,1].some(side=>{if(w.stairwell)return false;const p=tileAt(w.x+(w.axis==='z'?side*.3:0),w.z+(w.axis==='x'?side*.3:0));return layout.cells.get(key(p.x,p.z))?.room==='hall';});
-      wallSection(w.x,w.z,w.axis,TILE,!w.stairwell&&wallHasWindow(w),!w.stairwell&&(!!interior?.glassHalls&&hall||!!interior?.glassEnds&&farHallGlass(layout,w)),walls);
+      let z=w.z,length=TILE;
+      // Finish the side walls where the door plane extends past the shaft tile.
+      if(stairwell&&w.axis==='z'&&w.x>=layout.stairDoor.x-1.5*TILE&&w.x<=layout.stairDoor.x+.5*TILE){
+        const shift=layout.stairDoor.z-world(1,5.5).z;
+        if(w.stairwell&&z===world(1,5).z){z+=shift/2;length+=shift;}
+        else if(w.exterior&&z===world(0,6).z){z+=shift/2;length-=shift;}
+      }
+      wallSection(w.x,z,w.axis,length,!w.stairwell&&wallHasWindow(w),!w.stairwell&&(!!interior?.glassHalls&&hall||!!interior?.glassEnds&&farHallGlass(layout,w)),walls);
       if(w.stairwell)stairColliders.push(...colliders.slice(firstCollider));
       continue;
     }
@@ -338,7 +372,19 @@ export function buildHospital(layout, m, site=null, interior=null, {story=!!inte
     for(const x of [-1.5,4.5])mesh('box',m.steel,[.10,2.85,.19],[x,1.425,34.5],entry);
     mesh('box',m.steel,[6.1,.13,.25],[1.5,2.85,34.5],entry);
     const doorGlass=material('#91bbc9',{transparent:true,opacity:.36,roughness:.17,metalness:.15,depthWrite:false,side:THREE.DoubleSide});
-    const leaves=[];for(const side of [-1,1]){const leaf=new THREE.Group();leaf.position.set(1.5+side*1.5,0,34.5);entry.add(leaf);mesh('box',doorGlass,[3,2.7,.06],[0,1.4,0],leaf);for(const x of [-1.5,1.5])mesh('box',m.steel,[.045,2.7,.075],[x,1.4,0],leaf);for(const y of [.07,1.1,2.73])mesh('box',m.steel,[3,.045,.075],[0,y,0],leaf);for(const face of [-1,1]){const decal=sign('←  AUTOMATIC  →','',1.85,.32,{background:'#456275',color:'#ecf6f7'});decal.position.set(0,1.55,face*.045);decal.rotation.y=face<0?Math.PI:0;leaf.add(decal);}leaf.userData.side=side;if(side<0){const seam=mesh('box',m.dark,[.008/1.24,1,.12],[.497,0,.53],leaf);seam.name='Lift central separation seam';leaf.userData.seam=seam;}leaf.userData.bodyBounds=Object.assign(collider(leaf.position.x,34.5,3,.06),{minY:0,maxY:2.78,type:'entrance-glass',dynamic:true});leaves.push(leaf);}
+    const leaves=[];
+    for(const side of [-1,1]){
+      const leaf=buildEntranceLeaf(entry,doorGlass,m.steel,{x:1.5+side*1.5,z:34.5,bar:.045,heights:[.07,1.1,2.73],railDepth:.075});
+      for(const face of [-1,1]){
+        const decal=sign('←  AUTOMATIC  →','',1.85,.32,{background:'#456275',color:'#ecf6f7'});
+        decal.position.set(0,1.55,face*.045);
+        decal.rotation.y=face<0?Math.PI:0;
+        leaf.add(decal);
+      }
+      leaf.userData.side=side;
+      leaf.userData.bodyBounds=Object.assign(collider(leaf.position.x,34.5,3,.06),{minY:0,maxY:2.78,type:'entrance-glass',dynamic:true});
+      leaves.push(leaf);
+    }
     group.userData.entrance={leaves,center:{x:1.5,z:34.5},open:false,amount:0};entrances.push(group.userData.entrance);
     cube(m.dark,1.5,.01,37,5.7,.015,4.8);
     // Triage stays in the entrance atrium, leaving the central exit route free.
@@ -368,7 +414,12 @@ export function buildHospital(layout, m, site=null, interior=null, {story=!!inte
   if(stairwell){addStairwell(stairwell,stairBatch,m,layout);interactables.push(...layout.stairLinks);}
   if(layout.expanded&&layout.floor===0){
     const center={x:-19.5,z:-25.5},entry=new THREE.Group();entry.name='Rear automatic exit';group.add(entry);const leaves=[],glass=material('#91bbc9',{transparent:true,opacity:.36,roughness:.17,metalness:.15,depthWrite:false,side:THREE.DoubleSide});
-    for(const side of[-1,1]){const leaf=new THREE.Group();leaf.position.set(center.x+side*1.5,0,center.z);entry.add(leaf);mesh('box',glass,[3,2.7,.06],[0,1.4,0],leaf);for(const x of[-1.5,1.5])mesh('box',m.steel,[.05,2.7,.08],[x,1.4,0],leaf);for(const y of[.08,1.2,2.75])mesh('box',m.steel,[3,.05,.08],[0,y,0],leaf);leaf.userData.side=side;leaf.userData.bodyBounds=Object.assign(collider(leaf.position.x,center.z,3,.06),{minY:0,maxY:2.8,type:'entrance-glass',dynamic:true});leaves.push(leaf);}
+    for(const side of [-1,1]){
+      const leaf=buildEntranceLeaf(entry,glass,m.steel,{x:center.x+side*1.5,z:center.z,bar:.05,heights:[.08,1.2,2.73],railDepth:.08});
+      leaf.userData.side=side;
+      leaf.userData.bodyBounds=Object.assign(collider(leaf.position.x,center.z,3,.06),{minY:0,maxY:2.8,type:'entrance-glass',dynamic:true});
+      leaves.push(leaf);
+    }
     entrances.push({center,leaves,amount:0,open:false});placeSign('REAR ENTRANCE / EXIT','AUTOMATIC DOORS',center.x,3.1,center.z+.05,0,4.5,.55);placeSign('REAR ENTRANCE / EXIT','AUTOMATIC DOORS',center.x,3.1,center.z-.05,Math.PI,4.5,.55);
     cube(m.floor,-19.5,-.09,-32,12,.15,13);cube(m.dark,-19.5,-.13,-40,36,.15,7);for(const x of[-25.5,-13.5]){cube(m.steel,x,2.4,-31,.10,4.8,.10);cube(m.light,x,4.7,-31,.55,.1,.55);const light=new THREE.PointLight('#ffd06c',18,15);light.position.set(x,4.3,-31);group.add(light);}
     for(let floor=1;floor<(layout.publicFloors?.length||3);floor++){cube(m.wall,0,floor*3.6+1.8,-25.6,60,3.6,.2);for(let x=-27;x<=27;x+=3){cube(m.steel,x,floor*3.6+1.7,-25.75,2.1,1.9,.05);cube(m.glass,x,floor*3.6+1.7,-25.79,1.95,1.75,.025);}}

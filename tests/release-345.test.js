@@ -8,6 +8,7 @@ import {GameEngine} from '../src/game/engine.js';
 import {hospitalHasLift,makeLayout,publicFloorIds} from '../src/game/layout.js';
 import {COUNTRIES} from '../src/game/international.js';
 import {EgressNavigation} from '../src/game/egress.js';
+import {OperatingTeamEscape} from '../src/game/operating-team-escape.js';
 import {SmokePlume} from '../src/game/smoke-plume.js';
 import {withCanvas} from './helpers/hospital-sim.js';
 
@@ -74,4 +75,36 @@ test('smoke survives a moving and extinguished source, then clears both world-sp
   }finally{
     for(const plume of [ember,breath]){plume.geometry.dispose();plume.material.dispose();}
   }
+});
+
+
+test('an operating doctor in a lift-free hospital must reach the stairs before escaping',()=>{
+  const stairDoor={x:-30,z:-15.35,angle:0,open:false};
+  const doctor={operationDoctor:true,pos:new T.Vector3(-29,0,-14),path:[]};
+  const mission={china:{},elapsed:10,finish(success,reason){this.result={success,reason};}};
+  const engine={
+    floor:3,mission,npcs:[doctor],hospitals:[null,null,null,{lift:null}],
+    levels:[null,null,null,{doors:[],stairDoor}],systems:{stand(){}},audio:{},
+    requestDoor(door,open){door.open=open;},
+    routeNPC(n,goal){n.routeGoal=goal;},
+    finish(){this.finished=true;},
+  };
+  const escape=new OperatingTeamEscape(engine);
+  escape.panic();
+  assert.equal(doctor.operatingFlee,true);
+  assert.equal(escape.prepare(doctor),true);
+  assert.equal(stairDoor.open,true);
+  assert.equal(stairDoor.openAngle,-Math.PI/2);
+  assert.equal(doctor.routeGoal,escape.goal);
+  escape.update();
+  assert.equal(mission.result,undefined);
+  doctor.pos.set(escape.goal.x,0,escape.goal.z);
+  escape.update();
+  mission.elapsed+=.9;
+  escape.update();
+  assert.equal(mission.result,undefined);
+  mission.elapsed+=.3;
+  escape.update();
+  assert.match(mission.result.reason,/escaped upstairs through the stairwell/);
+  assert.equal(engine.finished,true);
 });

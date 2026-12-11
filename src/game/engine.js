@@ -413,7 +413,7 @@ export class GameEngine {
     const i = this.nearestInteractable(); if (!i) return;
     if(i.type==='stairs'){
       if(i.destination===3&&!this.canTravelToFloor(3)){
-        this.notify(`Basement stairs locked · collect the access pass in ${evidenceLabel(this.mission.country)}`,'warning');
+        this.notify(this.mission.china?'Complete your stolen identity, camera and disguise before entering the basement.':`Basement stairs locked · collect the access pass in ${evidenceLabel(this.mission.country)}`,'warning');
       }else beginStairs(this,i);
       return;
     }

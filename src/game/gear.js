@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import {NearestSamples} from './nearest-samples.js';
 import {disposeObjectResources} from './resources.js';
 import {mesh,material} from './assets.js';
 export function weaponModel(kind){
@@ -22,18 +23,39 @@ export function playerAccessories(visual){
   // Head joints sit near the neck, not at the mouth. Fit to the actual eyes and
   // face surface so the mask follows either avatar without covering the chest.
   mask.position.set(0,.035,.15);visual.root.updateMatrixWorld(true);
-  if(visual.model&&visual.head){const face=new THREE.Box3(),eyes=new THREE.Box3();visual.root.updateWorldMatrix(true,true);visual.model.traverse(o=>{if(!o.isSkinnedMesh||!['Wolf3D_Skin','Wolf3D_Eye'].includes(o.material?.name))return;for(let i=0;i<o.geometry.attributes.position.count;i++){const p=visual.head.worldToLocal(o.getVertexPosition(i,new THREE.Vector3()).applyMatrix4(o.matrixWorld));if(o.material.name==='Wolf3D_Eye')eyes.expandByPoint(p);else if(p.y>.015&&Math.abs(p.x)<.14)face.expandByPoint(p);}});if(!face.isEmpty()&&!eyes.isEmpty()){mask.position.set((eyes.min.x+eyes.max.x)/2,eyes.min.y-.037,face.max.z+.004);mask.scale.x=(face.max.x-face.min.x)/.187;}}
+  if (visual.model && visual.head) {
+    const face = new THREE.Box3(), eyes = new THREE.Box3(), skin = [];
+    visual.root.updateWorldMatrix(true, true);
+    visual.model.traverse(o => {
+      const isEye = o.material?.name === 'Wolf3D_Eye';
+      if (!o.isSkinnedMesh || (!isEye && o.material?.name !== 'Wolf3D_Skin')) return;
+      for (let i = 0; i < o.geometry.attributes.position.count; i++) {
+        const p = visual.head.worldToLocal(o.getVertexPosition(i, new THREE.Vector3()).applyMatrix4(o.matrixWorld));
+        if (isEye) eyes.expandByPoint(p);
+        else {
+          if (p.y > .015 && Math.abs(p.x) < .14) face.expandByPoint(p);
+          if (p.z > 0) skin.push(p);
+        }
+      }
+    });
+    if (!face.isEmpty() && !eyes.isEmpty()) {
+      mask.position.set((eyes.min.x + eyes.max.x) / 2, eyes.min.y - .037, face.max.z + .004);
+      mask.scale.x = (face.max.x - face.min.x) / .187;
+    }
 
-
-  // Seal the cup perimeter to this rig's cheek/nose surface. Bounds alone use
-  // the nose tip for every vertex, leaving the sides floating off the cheeks.
-  if(visual.model&&visual.head){
-    const skin=[];visual.model.traverse(o=>{if(o.isSkinnedMesh&&o.material?.name==='Wolf3D_Skin')for(let i=0;i<o.geometry.attributes.position.count;i++){const p=visual.head.worldToLocal(o.getVertexPosition(i,new THREE.Vector3()).applyMatrix4(o.matrixWorld));if(p.z>0)skin.push(p);}});
-    const surface=(x,y)=>{const nearest=skin.map(p=>({p,d:(p.x-x)**2+(p.y-y)**2})).sort((a,b)=>a.d-b.d).slice(0,4);return nearest.length?Math.max(...nearest.map(n=>n.p.z))+.007-mask.position.z:-.02;};
+    // Fit the seal to the frontmost of the four nearest cheek/nose samples.
+    const nearest = new NearestSamples(4);
+    const surface = (x, y) => {
+      nearest.clear();
+      for (const point of skin) nearest.add(point, (point.x - x) ** 2 + (point.y - y) ** 2);
+      let front = -Infinity;
+      for (let i = 0; i < nearest.count; i++) front = Math.max(front, nearest.at(i).z);
+      return nearest.count ? front + .007 - mask.position.z : -.02;
+    };
     // A curved, subdivided cup clears the convex cheek between seal vertices;
     // one flat triangle from nose to jaw can cut through the intervening face.
     const positions=[0,-.004,.018],faces=[],segments=32,rings=6;
-    for(let r=1;r<=rings;r++)for(let i=0;i<segments;i++){const u=i/segments*rim.length,j=Math.floor(u),t=u-j,a=rim[j],b=rim[(j+1)%rim.length],f=r/rings,x=THREE.MathUtils.lerp(a[0],b[0],t)*f,y=THREE.MathUtils.lerp(-.004,THREE.MathUtils.lerp(a[1],b[1],t),f),edge=surface(mask.position.x+x*mask.scale.x,mask.position.y+y),z=Math.max(THREE.MathUtils.lerp(.018,edge,f*f),surface(mask.position.x+x*mask.scale.x,mask.position.y+y));positions.push(x,y,z);}
+    for(let r=1;r<=rings;r++)for(let i=0;i<segments;i++){const u=i/segments*rim.length,j=Math.floor(u),t=u-j,a=rim[j],b=rim[(j+1)%rim.length],f=r/rings,x=THREE.MathUtils.lerp(a[0],b[0],t)*f,y=THREE.MathUtils.lerp(-.004,THREE.MathUtils.lerp(a[1],b[1],t),f),edge=surface(mask.position.x+x*mask.scale.x,mask.position.y+y),z=Math.max(THREE.MathUtils.lerp(.018,edge,f*f),edge);positions.push(x,y,z);}
     for(let i=0;i<segments;i++)faces.push(0,1+(i+1)%segments,1+i);
     for(let r=0;r<rings-1;r++)for(let i=0;i<segments;i++){const a=1+r*segments+i,b=1+r*segments+(i+1)%segments,c=a+segments,d=b+segments;faces.push(a,b,c,b,d,c);}
     shellGeometry.setAttribute('position',new THREE.Float32BufferAttribute(positions,3));shellGeometry.setIndex(faces);shellGeometry.deleteAttribute('normal');shellGeometry.computeVertexNormals();const bridge=positions.filter((_,i)=>i%3===2&&Math.abs(positions[i-2])<.027&&Math.abs(positions[i-1]-.032)<.009);noseClip.position.z=Math.max(...bridge,.006)+.002;

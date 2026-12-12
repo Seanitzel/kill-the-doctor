@@ -1,6 +1,7 @@
 import {nigerianCaption} from './country-voices.js';
 import {inStairwell,syncStairFloors} from './stairs.js';
 import {patientPages} from './hospital-announcements.js';
+import {NearestSamples} from './nearest-samples.js';
 import {SteadyLighting} from './steady-lighting.js';
 import {motionLighting} from './story-missions.js';
 import {culturalAttire} from './cultural-attire.js';
@@ -43,7 +44,7 @@ import {crowdStep,queueAtDoor,evacuationStep} from './crowd.js';
 import {CovertAssignments} from './covert.js';
 import {AntidoteStations} from './antidotes.js';
 import {PATIENT_PAGE_LINES} from './dialogue-v25.js';
-import {makeNavigation,segmentBox} from './navigation.js';
+import {makeNavigation,nearestSpawnPoint,segmentBox} from './navigation.js';
 import {segmentDoor3D,bodyPenetration,circleOverlapsDoor,obstacleBounds,circleOverlaps,cameraFraction,segmentHit3D,blocksBody,interactionScore,STRUCTURE_CLEARANCE} from './collision.js';
 import * as THREE from 'three';
 import { makeLayout, TILE, world, tileAt, key, findPath, hospitalHasLift, edgeKey, ALL_FLOORS as FLOORS, FLOOR_THEMES, missionFloorIds, publicFloorIds } from './layout.js';
@@ -69,10 +70,25 @@ import {checkStartupContext,GraphicsStartupError,StartTask,canceledStart} from '
 const UP = new THREE.Vector3(0, 1, 0), DOWN=new THREE.Vector3(0,-1,0);
 const clamp = THREE.MathUtils.clamp;
 const distance = (a, b) => Math.hypot(a.x - b.x, a.z - b.z);
+function eventTarget(name, canvas) {
+  switch (name) {
+    case 'mousedown':
+    case 'contextmenu':
+    case 'webglcontextlost':
+    case 'webglcontextrestored':
+      return canvas;
+    case 'visibilitychange':
+    case 'pointerlockchange':
+      return document;
+    default:
+      return window;
+  }
+}
+
 export class GameEngine {
   constructor(container, settings, hooks = {}, {compatibility=false,audioOutput}={}) {
     this.compatibility=compatibility;
-    this.disposed=false;this.startGeneration=0;this.pauseRevision=0;this.lastFrameAt=-Infinity;this.viewFrustum=new THREE.Frustum();this.viewMatrix=new THREE.Matrix4();this.npcSphere=new THREE.Sphere(new THREE.Vector3(),1.8);this.nearestFixtures=[];this.lightDirection=new THREE.Vector3();this.cameraRevision='northline-v2';this.mobile=touchDevice();this.touchInput=createTouchInput();this.inputEvents={move:0,look:0,shot:0};this.performance={frames:0,fps:0,last:performance.now()};
+    this.disposed=false;this.startGeneration=0;this.pauseRevision=0;this.lastFrameAt=-Infinity;this.viewFrustum=new THREE.Frustum();this.viewMatrix=new THREE.Matrix4();this.npcSphere=new THREE.Sphere(new THREE.Vector3(),1.8);this.lightDirection=new THREE.Vector3();this.cameraRevision='northline-v2';this.mobile=touchDevice();this.touchInput=createTouchInput();this.inputEvents={move:0,look:0,shot:0};this.performance={frames:0,fps:0,last:performance.now()};
     this.container = container; this.settings = settings; this.hooks = hooks; this.keys = new Set(); this.paused = true; this.mission = null;
     this.contactGrip=new THREE.Vector3();this.cameraZoom=1;this.floor = 0; this.yaw = Math.PI; this.pitch = -.04; this.flashlight = false; this.aiming = false; this.crouched = false;this.crouchWeight=0;
     this.ammo = 6; this.reserve = 30; this.reloading = 0; this.shotCooldown = 0; this.stamina = 100; this.impairment = 0; this.blackout = 0;
@@ -92,6 +108,7 @@ export class GameEngine {
     this.navLayouts=this.levels.map((layout,floor)=>makeNavigation(layout,this.hospitals[floor].colliders));
     this.ambient = new THREE.HemisphereLight('#dbe9f4', '#3e5264', 1.15); this.scene.add(this.ambient);
     this.localLights = Array.from({ length: this.mobile ? 3 : 6 }, () => { const light = new THREE.PointLight('#cfeaff', 10, 11, 1.5); this.scene.add(light); return light; });
+    this.nearestFixtures = new NearestSamples(this.localLights.length);
     this.overhead = new THREE.SpotLight('#dcefff', 18, 14, Math.PI / 3, .7, 1.8); this.overhead.castShadow = true; this.overhead.shadow.mapSize.set(1024, 1024); this.overhead.shadow.bias = -.0002; this.overhead.shadow.normalBias = .035; this.scene.add(this.overhead); this.scene.add(this.overhead.target);
     this.rim = new THREE.PointLight('#98bed7', 3, 9, 1.8); this.scene.add(this.rim);
     this.flash = new THREE.SpotLight('#d9eeff', 50, 24, Math.PI / 7, .55, 1.5); this.flash.castShadow = true; this.flash.shadow.mapSize.set(1024, 1024); this.flash.shadow.bias = -.0004; this.flash.shadow.normalBias = .045; this.scene.add(this.flash); this.scene.add(this.flash.target); this.flash.visible=true;this.flash.intensity=0;this.flash.shadow.autoUpdate=false;this.flash.shadow.needsUpdate=true;
@@ -192,8 +209,7 @@ export class GameEngine {
       contextmenu: e => e.preventDefault(),
     };
     for (const [name, fn] of Object.entries(this.handlers||{})) {
-      const target = ['mousedown', 'contextmenu','webglcontextlost','webglcontextrestored'].includes(name) ? this.renderer.domElement : name === 'visibilitychange' || name === 'pointerlockchange' ? document : window;
-      target.addEventListener(name, fn);
+      eventTarget(name, this.renderer.domElement).addEventListener(name, fn);
     }
   }
   capture() { if(this.mobile)return; try { this.renderer.domElement.focus(); const promise = this.renderer.domElement.requestPointerLock?.(); promise?.catch?.(() => {}); } catch {} }
@@ -288,7 +304,7 @@ export class GameEngine {
     this.steadyLighting=new SteadyLighting(this,{fixed:!motionLighting(this.mission)});
     for(const h of this.hospitals)this.steadyLighting.install(h.group);
     this.steadyLighting.install(this.player?.root);
-    this.navLayouts=this.levels.map((l,i)=>makeNavigation(l,this.hospitals[i].colliders));this.siteId=country.id;this.siteExpanded=expanded;this.siteSignature=signature;this.cameraObstacleCache=null;this.nearestFixtures=[];this.renderer.renderLists.dispose();
+    this.navLayouts=this.levels.map((l,i)=>makeNavigation(l,this.hospitals[i].colliders));this.siteId=country.id;this.siteExpanded=expanded;this.siteSignature=signature;this.cameraObstacleCache=null;this.renderer.renderLists.dispose();
   }
   prepareCountry(country){for(const _ of this.countryBatches(country)){} }
 
@@ -323,9 +339,8 @@ export class GameEngine {
       const visual = options.visual || makePlayer(this.assets, person.gender || 'male', person, role);this.steadyLighting?.install(visual.root);
       // Finish the initial idle fade before an avatar can appear in a doorway.
       visual.animate?.(0,0,.35);
-      const candidates = [...this.navLayouts[floor].cells.values()].filter(c => !room || c.room === room.id);
-      const nearest = candidates.map(c => world(c.x,c.z)).sort((a,b) => distance(a,pos)-distance(b,pos))[0];
-      const spawnPos = options.fixed ? pos : nearest || pos; visual.root.position.set(spawnPos.x, 0, spawnPos.z); this.scene.add(visual.root);
+      const spawnPos = options.fixed ? pos : nearestSpawnPoint(this.navLayouts[floor], pos, room);
+      visual.root.position.set(spawnPos.x, 0, spawnPos.z); this.scene.add(visual.root);
       const npc = { id, name: person.name || (role === 'patient' ? 'Visitor / patient' : 'Hospital security'), role, person, floor, pos: visual.root.position, visual, room, path: [], cursor: 0, wait: this.mission.random() * 6, dead: false, speed: role === 'security' ? (this.mission.challenge?.patrolSpeed||1.35) : ['doctor','nurse'].includes(role)?1.3+this.mission.random()*.25:.8+this.mission.random()*.4, nextCough: this.mission.random() * 20, home: { x: pos.x, z: pos.z }, routine: 0 };
       visual.root.visible = floor === this.floor; npc.complicity=complicityFor(npc);this.npcs.push(npc); return npc;
   }
@@ -379,7 +394,18 @@ export class GameEngine {
     this.impairment=Math.max(this.impairment,duration);this.impairmentTotal=Math.max(this.impairmentTotal||0,duration);this.exposureSource=patient.name;
     this.coughCooldown=5;this.notify(`Contaminated · ${Math.round(duration)}s recovery. Find a ground-floor or second-floor antidote marked + on your map.`, 'warning');return true;
   }
-  seatInteractions(){if(this.playerSeated)return [{type:'seat',label:'Stand up',x:this.playerPos.x,z:this.playerPos.z}];return (this.hospitals[this.floor].seats||[]).filter(s=>!s.security&&!this.npcs.some(n=>n.floor===this.floor&&!n.dead&&!n.evacuated&&Math.hypot(n.pos.x-s.x,n.pos.z-s.z)<.65)).map(s=>({...s,type:'seat',label:'Sit down'}));}
+  seatInteractions() {
+    if (this.playerSeated) return [{type:'seat', label:'Stand up', x:this.playerPos.x, z:this.playerPos.z}];
+    const seats = [];
+    for (const seat of this.hospitals[this.floor].seats || []) {
+      // Most seats are out of reach. Only check occupants for viable prompts.
+      if (seat.security || !Number.isFinite(interactionScore(this.playerPos, this.yaw, seat))) continue;
+      const occupied = this.npcs.some(n =>
+        n.floor === this.floor && !n.dead && !n.evacuated && distance(n.pos, seat) < .65);
+      if (!occupied) seats.push({...seat, type:'seat', label:'Sit down'});
+    }
+    return seats;
+  }
   sit(seat){if(this.playerSeated){this.seatMotion.stand();return;}if(this.weaponDrawn){this.notify('Holster your weapon before sitting.');return;}this.seatExit=this.playerPos.clone();this.playerSeated={...seat};this.seatMotion=new SeatMotion(this.playerPos,seat);this.notify('Sitting down · use again or move to stand.');}
   updateSeating(dt){const motion=this.seatMotion,p=motion.update(dt),seat=this.playerSeated;this.playerPos.set(p.x,0,p.z);this.player.root.position.set(p.x,p.y,p.z);this.player.root.rotation.y+=Math.atan2(Math.sin(seat.rotation-this.player.root.rotation.y),Math.cos(seat.rotation-this.player.root.rotation.y))*Math.min(1,dt*9);this.player.animate?.(this.time,0,dt);this.player.poseActivity?.('rest',this.time);this.player.poseSeated?.(p.weight,p.lean);this.playerGear?.update(this.mission.save);this.playerSpeed=0;if(motion.done&&!motion.target){this.playerSeated=null;this.seatMotion=null;this.playerPos.copy(this.seatExit);this.player.root.position.copy(this.playerPos);}}
 
@@ -935,19 +961,17 @@ export class GameEngine {
     const brighter=['america','england'].includes(this.mission?.country?.id);this.ambient.intensity = dark ? .14 : brighter?1.35:.95; this.ambient.color.set(dark ? '#50647e' : '#d3e3f0'); this.rim.intensity = dark ? .3 : 2.5;
     this.materials.light.emissiveIntensity = dark ? .015 : 1.6;
     const lightAnchor = this.mission ? this.playerPos : this.camera.position;
-    const near=this.nearestFixtures;near.length=0;
+    const near=this.nearestFixtures;near.clear();
     for(const fixture of this.hospitals[this.floor].fixtures){
       if(privateOffice?.case.lightsOff&&this.floor===0&&privateOffice.roomOf(fixture)===privateOffice.office.id)continue;
-      const d=fixture.distanceToSquared(lightAnchor);let index=0;
-      while(index<near.length&&near[index].distanceToSquared(lightAnchor)<=d)index++;
-      if(index<this.localLights.length){near.splice(index,0,fixture);if(near.length>this.localLights.length)near.pop();}
+      near.add(fixture, fixture.distanceToSquared(lightAnchor));
     }
     this.localLights.forEach((light, i) => {
-      light.position.copy(near[i] || this.playerPos); light.intensity = dark ? .05 : emergency && i % 3 === 0 ? 7 + Math.sin(this.time * 5) * 3 : 10;
+      light.position.copy(near.at(i) || this.playerPos); light.intensity = dark ? .05 : emergency && i % 3 === 0 ? 7 + Math.sin(this.time * 5) * 3 : 10;
       if(this.life?.flicker?.floor === this.floor && this.life.flicker.fixture.distanceTo(light.position)<.5) light.intensity*=flicker;
       light.color.set(emergency && i % 3 === 0 ? '#ef7373' : '#d5edff');
     });
-    this.overhead.position.copy(near[0] || lightAnchor); this.overhead.target.position.copy(lightAnchor); this.overhead.target.position.y = 0; this.overhead.intensity = dark||privateOffice?.case.lightsOff&&this.floor===0&&privateOffice.roomOf(lightAnchor)===privateOffice.office.id ? 0 : 18*(this.life?.flicker?.fixture.distanceTo(this.overhead.position)<.5?flicker:1);
+    this.overhead.position.copy(near.at(0) || lightAnchor); this.overhead.target.position.copy(lightAnchor); this.overhead.target.position.y = 0; this.overhead.intensity = dark||privateOffice?.case.lightsOff&&this.floor===0&&privateOffice.roomOf(lightAnchor)===privateOffice.office.id ? 0 : 18*(this.life?.flicker?.fixture.distanceTo(this.overhead.position)<.5?flicker:1);
     this.syncFlashlight();
     const beamDirection=this.lightDirection.copy(this.flash.target.position).sub(this.flash.position).normalize(); this.beam.position.copy(this.flash.position).addScaledVector(beamDirection,5);this.beam.quaternion.setFromUnitVectors(DOWN,beamDirection);
   }
@@ -1014,14 +1038,17 @@ export class GameEngine {
     if(this.disposed)return;this.disposed=true;this.startGeneration++;this.startTask?.cancel();this.assetsController?.abort();
     this.resizeObserver?.disconnect();window.visualViewport?.removeEventListener('resize',this.handlers?.resize);
     this.renderer?.setAnimationLoop(null);
-    for (const [name, fn] of Object.entries(this.handlers||{})) { const target = ['mousedown', 'contextmenu','webglcontextlost','webglcontextrestored'].includes(name) ? this.renderer.domElement : name === 'visibilitychange' || name === 'pointerlockchange' ? document : window; target.removeEventListener(name, fn); }
+    for (const [name, fn] of Object.entries(this.handlers || {})) {
+      eventTarget(name, this.renderer.domElement).removeEventListener(name, fn);
+    }
+    this.handlers = {};
     this.steadyLighting?.dispose();this.steadyLighting=null;this.waitBreak?.dispose();this.audio?.dispose();this.clearEffects();this.weapon?.removeFromParent();disposeObjectResources(this.weapon);this.playerGear?.dispose();this.clearNPCs();
     this.player?.root.removeFromParent();this.player?.dispose?.();
     // Wall raycast meshes are deliberately detached from the rendered scene.
     for(const hospital of this.hospitals)hospital.disposeProps?.();
     for(const hospital of this.hospitals)for(const wall of hospital.wallMeshes||[])disposeObjectResources(wall);
     disposeObjectResources(this.scene,{textures:true});disposeCharacterAssets(this.assets,this.renderer);releasePrimitiveBuffers();
-    this.interiorStyle?.dispose();if(this.defaultMaterials&&this.defaultMaterials!==this.materials){for(const mat of Object.values(this.defaultMaterials)){mat.map?.dispose();mat.dispose();}}this.interiorStyle=null;this.defaultMaterials=null;this.scene.clear();this.hospitals=[];this.levels=[];this.navLayouts=[];this.nearestFixtures=[];this.assets=null;this.assetsPromise=null;this.cameraObstacleCache=null;this.player=null;this.weapon=null;this.playerGear=null;this.mission=null;this.systems=null;this.hooks={};
+    this.interiorStyle?.dispose();if(this.defaultMaterials&&this.defaultMaterials!==this.materials){for(const mat of Object.values(this.defaultMaterials)){mat.map?.dispose();mat.dispose();}}this.interiorStyle=null;this.defaultMaterials=null;this.scene.clear();this.hospitals=[];this.levels=[];this.navLayouts=[];this.nearestFixtures=null;this.assets=null;this.assetsPromise=null;this.cameraObstacleCache=null;this.player=null;this.weapon=null;this.playerGear=null;this.mission=null;this.systems=null;this.hooks={};
     this.smoothing?.dispose();this.smoothing=null;this.renderer?.renderLists?.dispose();this.renderer?.dispose();this.renderer?.forceContextLoss();this.renderer?.domElement.remove();
   }
 }

@@ -46,11 +46,20 @@ export function hospitalMaterials() {
   };
 }
 export class Batcher {
-  constructor(group) { this.group = group; this.buckets = new Map(); }
+  constructor(group) {
+    this.group = group;
+    this.buckets = new Map();
+    this.transform = new THREE.Object3D();
+  }
   add(kind, mat, x, y, z, sx, sy, sz, ry = 0, rz = 0) {
     const id = `${kind}-${mat.uuid}`; let bucket = this.buckets.get(id);
     if (!bucket) { bucket = { geometry: geometries[kind], material: mat, matrices: [] }; this.buckets.set(id, bucket); }
-    const o = new THREE.Object3D(); o.position.set(x, y, z); o.scale.set(sx, sy, sz); o.rotation.set(0, ry, rz); o.updateMatrix(); bucket.matrices.push(o.matrix);
+    const o = this.transform;
+    o.position.set(x, y, z);
+    o.scale.set(sx, sy, sz);
+    o.rotation.set(0, ry, rz);
+    o.updateMatrix();
+    bucket.matrices.push(o.matrix.clone());
     return { bucket, index: bucket.matrices.length - 1 };
   }
   // Bake static decoration transforms into the existing per-material instances.
@@ -66,8 +75,12 @@ export class Batcher {
     const meshes = [];
     for (const bucket of this.buckets.values()) {
       const mesh = new THREE.InstancedMesh(bucket.geometry, bucket.material, bucket.matrices.length);
-      bucket.mesh = mesh; bucket.matrices.forEach((m, i) => mesh.setMatrixAt(i, m)); mesh.castShadow = true; mesh.receiveShadow = true; mesh.computeBoundingSphere(); this.group.add(mesh); meshes.push(mesh);
+      bucket.mesh = mesh;
+      bucket.matrices.forEach((m, i) => mesh.setMatrixAt(i, m));
+      bucket.matrices.length = 0;
+      mesh.castShadow = true; mesh.receiveShadow = true; mesh.computeBoundingSphere(); this.group.add(mesh); meshes.push(mesh);
     }
+    this.buckets.clear();
     return meshes;
   }
 }

@@ -1,4 +1,5 @@
 import * as T from 'three';
+import {NearestSamples} from './nearest-samples.js';
 import {key, tileAt} from './layout.js';
 import {blendedFixtureSampling, softenSpotShadows} from './lighting-transitions.js';
 
@@ -161,12 +162,17 @@ export class SteadyLighting {
    const layout=e.levels[floor];
    const roomAt=(x,z)=>{const tile=tileAt(x,z);return layout.cells.get(key(tile.x,tile.z))?.room;};
    const fixtures=hospital.fixtures.map(point=>({point,room:roomAt(point.x,point.z)}));
+   const near = new NearestSamples(this.ranks);
    const data=new Float32Array(this.size*this.size*this.ranks*4);
    for(let z=0;z<this.size;z++)for(let x=0;x<this.size;x++){
     const wx=this.min+x+.5,wz=this.min+z+.5,room=roomAt(wx,wz);
-    const near=fixtures.map(({point,room})=>({point,room,d:(point.x-wx)**2+(point.z-wz)**2})).sort((a,b)=>a.d-b.d);
+    near.clear();
+    for (const fixture of fixtures) {
+     const {point} = fixture;
+     near.add(fixture, (point.x - wx) ** 2 + (point.z - wz) ** 2);
+    }
     for(let rank=0;rank<this.ranks;rank++){
-     const fixture=near[rank]||near[0],point=fixture?.point;
+     const fixture=near.at(rank)||near.at(0),point=fixture?.point;
      const i=((z*this.ranks+rank)*this.size+x)*4;
      data[i]=point?.x??0;data[i+1]=point?.y??3;data[i+2]=point?.z??0;
      data[i+3]=fixture&&room===fixture.room?1:0;
@@ -190,8 +196,16 @@ export class SteadyLighting {
     const architectural = !!material.userData.architecturalFinish && !floor;
     const compile = material.onBeforeCompile;
     const key = material.customProgramCacheKey;
-    const retire = () => this.entries.delete(material);
-    this.entries.set(material, {compile, key, retire});
+    // Disposed materials can be uploaded again. Restore both hooks before
+    // dropping the entry so a later install cannot nest shader patches.
+    const retire = () => {
+     material.removeEventListener('dispose', retire);
+     material.onBeforeCompile = compile;
+     material.customProgramCacheKey = key;
+     material.needsUpdate = true;
+     this.entries.delete(material);
+    };
+    this.entries.set(material, retire);
     material.addEventListener('dispose', retire);
     material.onBeforeCompile = (shader, renderer) => {
      compile.call(material, shader, renderer);
@@ -216,13 +230,7 @@ export class SteadyLighting {
  }
 
  dispose() {
-  for (const [material, {compile, key, retire}] of this.entries) {
-   material.removeEventListener('dispose', retire);
-   material.onBeforeCompile = compile;
-   material.customProgramCacheKey = key;
-   material.needsUpdate = true;
-  }
-  this.entries.clear();
+  for (const retire of this.entries.values()) retire();
   for (const map of this.maps) map.dispose();
   this.maps = [];
   this.update(false, 0);

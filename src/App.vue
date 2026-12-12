@@ -79,6 +79,14 @@ const characterPortraits = reactive({ male: null, female: null,custom:null });
 const keyGuard=shallowRef(null);
 function guardChoice(action){const n=keyGuard.value;closeOverlay();if(action==='talk')engine.objectives.distractGuard(n);else if(action==='snatch')engine.objectives.snatchBasement(n);engine.emitHUD();}
 const contactDialog=ref(null);
+// Overlay data can contain a complete actor rig. Release it on every exit,
+// including a mission restart or a direct transition to a different overlay.
+watch(overlay, current => {
+  if (current !== 'key-guard') keyGuard.value = null;
+  if (current !== 'contact') contactDialog.value = null;
+  if (current !== 'badge') badge.value = null;
+  if (current !== 'clue') clue.value = null;
+});
 const contactLines=computed(()=>{const d=contactDialog.value;if(!d)return [];if(d.stage==='invite')return [{speaker:d.name,text:RECRUIT_DIALOGUE.invite}];if(d.stage==='offer')return [{speaker:d.name,text:RECRUIT_DIALOGUE.question},{speaker:character.value,text:RECRUIT_DIALOGUE.offer,player:true}];return [{speaker:d.name,text:d.stage==='refused'?RECRUIT_DIALOGUE.reject:RECRUIT_DIALOGUE.accept}];});
 function playContactLine(){const line=contactLines.value[contactDialog.value?.index||0];if(line)engine?.incidents?.speakRecruit(line.text,line.player?'player':'contact');}
 function openContact(data){feedbackTimers.cancel('contact-refusal');contactDialog.value={...data,index:0};openOverlay('contact');engine.audio.pause(false);playContactLine();}
@@ -300,7 +308,7 @@ onBeforeUnmount(() => { cancelLiftSelection();appDisposed=true;launchSerial++;po
         </div>
       </section>
       <aside class="scene-label"><span class="eyebrow">{{currentCountry.hospital.toUpperCase()}} / MAIN BUILDING</span><span class="scene-title">The night shift.</span><p>Three public floors. A locked basement.<br/>More than one kind of assignment.</p><div class="scene-meta"><span>THREE CONNECTED WINGS</span><span>G + 1 + 2 + B</span></div></aside>
-      <footer class="menu-footer"><span><Headphones :size="13"/> HEADPHONES RECOMMENDED</span><span class="menu-version">{{ready?'READY TO ENTER':assetStatus.toUpperCase()}} <span class="live-dot" :class="{loading: !ready}"></span></span><button @click="openOverlay('credits')">BUILD 03.45.3 <ArrowUpRight :size="12"/></button></footer>
+      <footer class="menu-footer"><span><Headphones :size="13"/> HEADPHONES RECOMMENDED</span><span class="menu-version">{{ready?'READY TO ENTER':assetStatus.toUpperCase()}} <span class="live-dot" :class="{loading: !ready}"></span></span><button @click="openOverlay('credits')">BUILD 03.45.4 <ArrowUpRight :size="12"/></button></footer>
     </template>
     <TravelSequence v-if="screen==='travel' && flight" :from="flight.from" :to="flight.to" :audio="engine.audio" @finish="finishFlight"/>
     <StoryIntro v-if="screen==='story' && activeStory" :key="activeStory.id" :story="activeStory" :paused="!!overlay" @finish="enterHospital" @back="toMenu" @references="openOverlay('references')"/>

@@ -57,16 +57,31 @@ test('the stairwell has a solid return between the old tile edge and the door on
  }finally{Object.values(m).forEach(material=>material.dispose());}
 });
 
-test('lift jambs meet the header and the separation line stays clear of both leaf faces',()=>{
- const m=materials(),hospital=canvas(()=>buildHospital(makeLayout(0),m));
+test('lift wall returns close the portal on both sides and above the frame',()=>{
+ const m=materials();
  try{
-  const h=hospital.group.getObjectByName('Lift door header');
-  const jambs=h.parent.children.filter(child=>child.name==='Lift brushed-steel jamb');
-  assert.equal(jambs.length,2);
-  for(const jamb of jambs)
-    assert.ok(Math.abs(jamb.position.y+jamb.scale.y/2-(h.position.y-h.scale.y/2))<1e-6);
-  const seam=hospital.lift.leaves[0].userData.seam;
-  assert.equal(seam.children.length,2);
-  assert.ok(seam.children.every(line=>line.geometry.type==='PlaneGeometry'&&Math.abs(line.position.z)>.5));
- }finally{disposeHospital(hospital,m);Object.values(m).forEach(material=>material.dispose());}
+  for(const floor of [0,1,2,3,4,5]){
+   const layout=makeLayout(floor,7,true),h=canvas(()=>buildHospital(layout,m));
+   try{
+    const header=h.group.getObjectByName('Lift door header');
+    const jambs=header.parent.children.filter(child=>child.name==='Lift brushed-steel jamb');
+    assert.equal(jambs.length,2);
+    for(const jamb of jambs){
+     assert.ok(Math.abs(jamb.position.y+jamb.scale.y/2-(header.position.y-header.scale.y/2))<1e-6);
+    }
+    h.group.updateMatrixWorld(true);
+    const {x,wallZ}=header.parent.userData.liftPlacement;
+    const portalRay=(offset,y)=>new T.Raycaster(new T.Vector3(x+offset,y,wallZ+2),new T.Vector3(0,0,-1),0,2.15);
+    const meshes=h.group.children.filter(o=>o.name==='Joined hospital wall surfaces');
+    for(const [offset,y] of [[-1.43,1.4],[1.39,1.4],[-1.43,.3],[1.39,.3],[0,3.4]]){
+     assert.ok(portalRay(offset,y).intersectObjects(meshes).length>0,`floor ${floor} at ${offset}, ${y}`);
+    }
+    assert.equal(portalRay(0,1.4).intersectObjects(meshes).length,0,'lift entry is clear');
+    const left=h.lift.leaves[0];
+    assert.equal(left.children.length,0,'door seam is part of the leaf shader');
+    setLiftOpening(h.lift,.5);
+    assert.ok(Math.abs(left.userData.reveal.value*left.scale.x-.014)<1e-6);
+   }finally{disposeHospital(h,m);}
+  }
+ }finally{Object.values(m).forEach(material=>material.dispose());}
 });

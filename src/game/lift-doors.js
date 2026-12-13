@@ -3,9 +3,10 @@
 export function setLiftOpening(lift,amount){
  lift.amount=Math.max(0,Math.min(1,amount));
  for(const leaf of lift.leaves){
-  const width=1.24*(1-lift.amount),x=lift.x+leaf.userData.side*(1.24-width/2);
+  const halfOpening=lift.halfOpening??1.24;
+  const width=halfOpening*(1-lift.amount),x=lift.x+leaf.userData.side*(halfOpening-width/2);
   leaf.position.x=x;leaf.scale.x=width;leaf.visible=width>.0001;
-  if(leaf.userData.seam){const seam=leaf.userData.seam;seam.visible=width>.012;seam.position.x=.5-.005/Math.max(width,.0001);seam.scale.x=.01/Math.max(width,.0001);}
+  if (leaf.userData.reveal) leaf.userData.reveal.value = .014 / Math.max(.014, width);
   const bounds=leaf.userData.bodyBounds;bounds.minX=x-width/2;bounds.maxX=x+width/2;
  }
 }

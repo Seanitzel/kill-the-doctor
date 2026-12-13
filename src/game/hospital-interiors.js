@@ -13,7 +13,7 @@ export const INTERIORS=Object.freeze({
  russia:{glassEnds:true,ceilingColor:'#b9cbd3',ceilingGrout:'#9baeb8',wall:'#e9eeec',lower:'#d5e0e3',floor:'#3677ad',grout:'#2e6191',accent:'#426d96',chair:'#5285a6',metal:'#b6c8d2',wood:'#bec8cf',style:'Russian blue clinical tiles'},
  venezuela:{grainy:true,ceilingColor:'#929292',ceilingGrout:'#717171',wall:'#e9dec7',lower:'#d4c6ad',floor:'#797979',grout:'#585858',accent:'#657b75',chair:'#7b9186',metal:'#9ca7a4',wood:'#b9aa92',style:'Venezuelan cream and grey'},
  america:{glassEnds:true,wall:'#e6e0d4',lower:'#d6cebb',floor:'#bf9562',grout:'#937044',accent:'#657c83',chair:'#537188',metal:'#afb8b8',wood:'#a77b4d',flooring:'wood',style:'American warm wood care'},
- romania:{ceiling:'coffered',floral:true,wall:'#e8e1d4',lower:'#d5c8b3',floor:'#14191b',grout:'#74603e',accent:'#8a7652',chair:'#686c70',metal:'#bba16a',wood:'#a88b5e',flooring:'black-gold-marble',ornament:'geometry',style:'Romanian marble and gold'},
+ romania:{ceiling:'coffered',floral:true,wall:'#e7ddd4',lower:'#e7ddd4',floor:'#14191b',grout:'#74603e',accent:'#8a7652',chair:'#686c70',metal:'#bba16a',wood:'#a88b5e',flooring:'black-gold-marble',ornament:'geometry',style:'Romanian marble and gold'},
  uganda:{ceilingColor:'#987c5b',ceilingGrout:'#735f48',lowerHeight:2.0,wall:'#e7ddbf',lower:'#c5ab46',floor:'#b9ab89',grout:'#9b8f71',accent:'#8d824c',chair:'#8c896c',metal:'#9b9784',wood:'#8c7956',worn:true,style:'Ugandan yellow and cream wards'},
 });
 export function interiorFor(mission){return (mission?.playMode==='story'||mission?.playMode==='freestyle'&&!mission.country?.default)&&!mission.terror&&mission.mode!=='terror'?INTERIORS[mission.country?.id]||null:null;}

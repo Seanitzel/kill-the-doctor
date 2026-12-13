@@ -59,7 +59,7 @@ let engine,earlyStartupEngine,appDisposed=false,debugBridge,diagnosticGetter;con
 const save = reactive(readSave(localStorage));if(isTouch.value&&!localStorage.getItem('ktd-northline-v1'))save.settings.quality='balanced';
 const instrumentOpen=ref(false),graphicsInterrupted=ref(false);
 function closeInstruments(){if(instrumentOpen.value){engine?.objectives?.china?.closeInstruments();instrumentOpen.value=false;}}
-const phoneOpen=ref(false),phoneCollapsed=ref(false);
+const phoneOpen=ref(false),phoneCollapsed=ref(false),checklistExpanded=ref(true);
 function closePhone(){if(!phoneOpen.value&&!engine?.phoneOpen)return;phoneOpen.value=false;phoneCollapsed.value=false;engine?.setPhoneOpen(false);}
 function openPhone(){if(engine?.setPhoneOpen(true)){phoneOpen.value=true;phoneCollapsed.value=false;}}
 function collapsePhone(value){phoneCollapsed.value=!!value;engine?.setPhoneCollapsed(value);}
@@ -308,7 +308,7 @@ onBeforeUnmount(() => { cancelLiftSelection();appDisposed=true;launchSerial++;po
         </div>
       </section>
       <aside class="scene-label"><span class="eyebrow">{{currentCountry.hospital.toUpperCase()}} / MAIN BUILDING</span><span class="scene-title">The night shift.</span><p>Three public floors. A locked basement.<br/>More than one kind of assignment.</p><div class="scene-meta"><span>THREE CONNECTED WINGS</span><span>G + 1 + 2 + B</span></div></aside>
-      <footer class="menu-footer"><span><Headphones :size="13"/> HEADPHONES RECOMMENDED</span><span class="menu-version">{{ready?'READY TO ENTER':assetStatus.toUpperCase()}} <span class="live-dot" :class="{loading: !ready}"></span></span><button @click="openOverlay('credits')">BUILD 03.45.5 <ArrowUpRight :size="12"/></button></footer>
+      <footer class="menu-footer"><span><Headphones :size="13"/> HEADPHONES RECOMMENDED</span><span class="menu-version">{{ready?'READY TO ENTER':assetStatus.toUpperCase()}} <span class="live-dot" :class="{loading: !ready}"></span></span><button @click="openOverlay('credits')">BUILD 03.45.6 <ArrowUpRight :size="12"/></button></footer>
     </template>
     <TravelSequence v-if="screen==='travel' && flight" :from="flight.from" :to="flight.to" :audio="engine.audio" @finish="finishFlight"/>
     <StoryIntro v-if="screen==='story' && activeStory" :key="activeStory.id" :story="activeStory" :paused="!!overlay" @finish="enterHospital" @back="toMenu" @references="openOverlay('references')"/>
@@ -319,7 +319,7 @@ onBeforeUnmount(() => { cancelLiftSelection();appDisposed=true;launchSerial++;po
       <HudNotices v-if="!overlay" :appointment="hud.appointment" :toast="toast" :phone-open="phoneOpen" :reports="!!hud.reports?.length"/>
       <div v-if="hud.assignment?.infiltration && !overlay && (!phoneOpen || phoneCollapsed)" :class="instrumentOpen ? 'equipment-overlay' : 'mission-status-stack'">
        <div v-if="hud.impairment>0 && !instrumentOpen" class="contamination-card" role="status"><Wind :size="15"/><strong>CONTAMINATION</strong><span>{{Math.ceil(hud.impairment)}}s recovery</span><small>Antidotes: ground and second floors (+ on your map).</small></div>
-       <InfiltrationHUD :state="hud.assignment.infiltration" :engine="engine" :instruments="instrumentOpen"/>
+       <InfiltrationHUD v-model:expanded="checklistExpanded" :state="hud.assignment.infiltration" :engine="engine" :instruments="instrumentOpen"/>
       </div>
       <div v-if="hud.assignment?.infiltration?.poisoned&&!hud.assignment.infiltration.sealed&&!overlay" class="china-urgent" role="alert">QUICKLY! ENTER THE OFFICE AND LOCK THE DOOR BEFORE ANYONE SEES!</div>
       <PhoneMusic v-if="phoneOpen && !overlay" :collapsed="phoneCollapsed" @collapse="collapsePhone" :appointment="hud.appointment" :outside="hud.outside" :smoking="hud.smoking" :volume="save.settings.volume" @close="closePhone" @smoke="engine.toggleSmokeBreak()" @playing="phonePlaying"/>

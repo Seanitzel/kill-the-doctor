@@ -107,26 +107,11 @@ html.page-zoomed .game-shell,html.page-zoomed .game-shell *{touch-action:manipul
   .mobile-mode.disguise-hud .weapon-status {
     top: calc(var(--safe-top) + 133px);
   }
-  .mobile-mode.disguise-hud .hud-bottom .player-status {
-    position: fixed;
-    left: calc(var(--safe-left) + 158px);
-    top: auto;
-    bottom: calc(var(--safe-bottom) + 119px);
-    margin: 0;
-  }
   .mobile-mode.disguise-hud .mission-status-stack {
-    top: calc(var(--safe-top) + 100px);
-    left: calc(var(--safe-left) + 18px);
-    width: min(270px, 42vw);
-    max-height: calc(100dvh - var(--safe-top) - var(--safe-bottom) - 253px);
-    overflow: auto;
-    overscroll-behavior: contain;
-    -webkit-overflow-scrolling: touch;
-    pointer-events: auto;
-  }
-  .mobile-mode.disguise-hud .mission-status-stack,
-  .mobile-mode.disguise-hud .mission-status-stack * {
-    touch-action: pan-y;
+    top: calc(var(--safe-top) + 96px);
+    /* The original character name and stamina stay in the leftmost column. */
+    left: calc(var(--safe-left) + 142px);
+    width: min(292px, calc(100vw - var(--safe-left) - var(--safe-right) - 168px));
   }
   .mobile-mode.disguise-hud .mission-status-stack .china-status {
     padding: 6px 9px;

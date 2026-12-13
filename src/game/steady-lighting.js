@@ -199,7 +199,7 @@ export class SteadyLighting {
     if (!material?.isMeshStandardMaterial || this.entries.has(material)) continue;
     const softShadows = this.shadowSurfaces.has(material);
     if (!this.fixed && !softShadows) continue;
-    const blendPoints = this.blendedSurfaces.has(material);
+    const blendPoints = this.blendedSurfaces.has(material) || !!material.userData.blendFixtureLighting;
     const floor = !!material.userData.fixtureReflections;
     const architectural = !!material.userData.architecturalFinish && !floor;
     const compile = material.onBeforeCompile;

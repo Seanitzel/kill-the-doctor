@@ -18,46 +18,96 @@ export function liftWallPlacement(layout){
   const e=layout.elevator;
   return {x:e.x,wallZ:e.z-TILE/2,faceZ:e.z-TILE/2+.13};
 }
+const LIFT_HALF_OPENING = 1.24;
+const LIFT_HEAD = 2.66;
+const LIFT_FRAME_TOP = 2.81;
+const LIFT_RETURN_INNER = 1.37;
+
+function liftLeafFinish(finish) {
+  const material = finish.clone();
+  const reveal = {value:.014 / LIFT_HALF_OPENING};
+  material.onBeforeCompile = shader => {
+    shader.uniforms.ktdLiftReveal = reveal;
+    shader.vertexShader = shader.vertexShader
+      .replace('#include <common>', '#include <common>\nvarying float vLiftDoorEdge;')
+      .replace('#include <begin_vertex>', '#include <begin_vertex>\nvLiftDoorEdge = .5 - position.x;');
+    shader.fragmentShader = shader.fragmentShader
+      .replace('#include <common>', '#include <common>\nvarying float vLiftDoorEdge;\nuniform float ktdLiftReveal;')
+      .replace('#include <color_fragment>', `#include <color_fragment>
+        // Estimate coverage in screen space so the seam stays continuous
+        // when it is narrower than a pixel at an oblique or distant view.
+        float pixel = max(.0001, fwidth(vLiftDoorEdge));
+        float nearEdge = clamp(vLiftDoorEdge - pixel*.5, 0., 1.);
+        float farEdge = min(1., vLiftDoorEdge + pixel*.5);
+        float coverage = clamp((ktdLiftReveal-nearEdge)/max(.0001,farEdge-nearEdge), 0., 1.);
+        diffuseColor.rgb *= 1. - .88 * coverage;`);
+  };
+  return {material,reveal};
+}
+
 export function buildLift(layout,m){
   const placement=liftWallPlacement(layout),{x,faceZ}=placement,group=new THREE.Group();
   group.name='Nhalewick wall-mounted lift';group.userData.liftPlacement=placement;
   const box=(name,mat,size,pos)=>{const object=mesh('box',mat,size,pos,group);object.name=name;return object;};
-  // Recess the cabin behind the corridor portal, with physical sliding leaves.
-  box('Lift cabin floor',m.dark,[2.5,.05,2.85],[x,.015,faceZ-1.4]);box('Lift cabin back wall',m.steel,[2.5,2.75,.10],[x,1.375,faceZ-2.78]);for(const side of [-1,1])box('Lift cabin side wall',m.steel,[.08,2.75,2.8],[x+side*1.28,1.375,faceZ-1.4]);box('Lift cabin light',m.light,[1.4,.035,1.6],[x,2.73,faceZ-1.35]);
-  const headerY=2.745,headerHeight=.115,jambHeight=headerY-headerHeight/2;
+  const finish = m.steel.clone();
+  finish.name = 'Satin lift metal';
+  finish.roughness = Math.max(finish.roughness, .42);
+  finish.userData.blendFixtureLighting = true;
+  const seam = liftLeafFinish(finish);
+  // Keep each surface at a distinct depth. The header and jamb share an edge,
+  // and the wall extensions tuck behind the outer edges of the steel frame.
+  box('Lift cabin floor',m.dark,[2.52,.05,2.85],[x,.015,faceZ-1.4]);
+  box('Lift cabin back wall',finish,[2.56,2.75,.10],[x,1.375,faceZ-2.78]);
+  box('Lift cabin ceiling',m.wall||m.dark,[2.64,.07,2.88],[x,2.78,faceZ-1.4]);
+  for(const side of [-1,1])box('Lift cabin side wall',finish,[.08,2.75,2.8],[x+side*1.28,1.375,faceZ-1.4]);
+  box('Lift cabin light',m.light,[1.4,.035,1.6],[x,2.718,faceZ-1.35]);
   const leaves=[];
   for(const side of [-1,1]){
-    box('Lift brushed-steel jamb',m.steel,[.10,jambHeight,.15],[x+side*1.31,jambHeight/2,faceZ+.065]);
-    const leaf=box(side<0?'Lift left sliding door':'Lift right sliding door',m.steel,[1.24,2.63,.045],[x+side*.62,1.345,faceZ+.060]);
+    const jambWidth = 2*(1.31-LIFT_HALF_OPENING);
+    box('Lift brushed-steel jamb',finish,[jambWidth,LIFT_HEAD,.27],[x+side*1.31,LIFT_HEAD/2,faceZ+.015]);
+    const leaf=box(side<0?'Lift left sliding door':'Lift right sliding door',
+      side<0?seam.material:finish,[LIFT_HALF_OPENING,2.63,.045],[x+side*LIFT_HALF_OPENING/2,1.345,faceZ+.060]);
+    if (side<0) leaf.userData.reveal=seam.reveal;
     leaf.userData.side=side;
-    if(side<0){
-      const seam=new THREE.Group();
-      seam.position.x=.5-.005/1.24;
-      seam.scale.x=.01/1.24;
-      seam.name='Lift central separation seam';
-      for(const face of [-1,1]){
-        const line=mesh('plane',m.dark,[1,.99,1],[0,0,face*.85],seam);
-        line.rotation.y=face<0?Math.PI:0;
-        line.castShadow=false;
-      }
-      leaf.add(seam);
-      leaf.userData.seam=seam;
-    }
-    leaf.userData.bodyBounds=footprint(x+side*.62,faceZ+.060,1.24,.07,2.7,0,'lift-door');
+    leaf.userData.bodyBounds=footprint(x+side*LIFT_HALF_OPENING/2,faceZ+.060,LIFT_HALF_OPENING,.07,2.7,0,'lift-door');
     leaf.userData.bodyBounds.dynamic=true;
     leaves.push(leaf);
   }
-  box('Lift door header',m.steel,[2.72,headerHeight,.13],[x,headerY,faceZ+.065]);
-  group.userData.lift={x,faceZ,leaves,open:false,amount:0,selectionUsed:false,choosing:false};
-  box('Lift threshold',m.steel,[2.72,.035,.19],[x,.025,faceZ+.085]);
-  box('Lift overhead sign backing',m.dark,[3.30,.50,.025],[x,3.08,faceZ-.015]);
+  const headerHeight = LIFT_FRAME_TOP - LIFT_HEAD;
+  box('Lift door header',finish,[2.76,headerHeight,.27],[x,LIFT_HEAD+headerHeight/2,faceZ+.015]);
+  group.userData.lift={x,faceZ,halfOpening:LIFT_HALF_OPENING,leaves,open:false,amount:0,selectionUsed:false,choosing:false};
+  box('Lift threshold',finish,[2.76,.035,.127],[x,.025,faceZ+.085]);
   const header=sign('↑  LIFT / STAIRS  ↓',layout.floor===3?'B  RESTRICTED     G  MAIN HOSPITAL':(layout.publicFloors?.length>3?layout.publicFloors.map(f=>`${FLOOR_CODES[f]} ${FLOORS[f]}`).join('   '):'G  CLINICAL     1  SPECIALISTS     2  ADVANCED'),3.3,.5);
   header.name='Lift floor directory';header.position.set(x,3.08,faceZ+.026);group.add(header);
   box('Lift call panel',m.dark,[.24,.42,.035],[x+1.55,1.28,faceZ+.018]);
-  box('Lift call button',m.steel,[.075,.075,.018],[x+1.55,1.24,faceZ+.043]);
+  box('Lift call button',finish,[.075,.075,.018],[x+1.55,1.24,faceZ+.043]);
   box('Lift call indicator',m.light,[.035,.018,.009],[x+1.55,1.39,faceZ+.042]);
-  const floor=sign(FLOOR_CODES[layout.floor],'CALL',.25,.33);floor.name='Lift floor indicator';floor.position.set(x+1.55,1.77,faceZ);group.add(floor);const wallNumber=sign(FLOOR_CODES[layout.floor],'FLOOR',.65,.92,{background:'#203b4a',color:'#e1edf0',center:true,fontSize:740,subFontSize:110});wallNumber.name='Large floor number left of elevator';wallNumber.position.set(x-1.92,1.72,faceZ+.03);group.add(wallNumber);
+  const floor=sign(FLOOR_CODES[layout.floor],'CALL',.25,.33);floor.name='Lift floor indicator';floor.position.set(x+1.55,1.77,faceZ);group.add(floor);
+  const wallNumber=sign(FLOOR_CODES[layout.floor],'FLOOR',.65,.92,{background:'#203b4a',color:'#e1edf0',center:true,fontSize:740,subFontSize:110});
+  wallNumber.name='Large floor number left of elevator';wallNumber.position.set(x-1.92,1.72,faceZ+.03);group.add(wallNumber);
   return group;
+}
+
+function addLiftPortal(walls, materials, lift, lowerHeight, collider) {
+  const {x,wallZ,faceZ}=lift.userData.liftPlacement;
+  // The lift occupies one three-metre wall bay. Close the entire remainder
+  // of that bay, including the space above the header.
+  const halfBay = TILE / 2;
+  const sideWidth = halfBay - LIFT_RETURN_INNER;
+  const depth = .18, z = wallZ;
+  for (const side of [-1,1]) {
+    const center = x + side * (halfBay + LIFT_RETURN_INNER)/2;
+    walls.box(materials.lowerWall || materials.wall,center,lowerHeight/2,z,sideWidth,lowerHeight,depth);
+    walls.box(materials.wall,center,(lowerHeight+3.64)/2,z,sideWidth,3.64-lowerHeight,depth);
+    // Solid returns behind the jamb also close the shallow door pocket.
+    walls.box(materials.trim,center,.08,z,sideWidth,.16,depth+.024);
+    walls.box(materials.stripe,center,1.03,z,sideWidth,.13,depth+.024);
+    Object.assign(collider(center,z,sideWidth,depth),{minY:0,maxY:3.64,type:'wall'});
+    Object.assign(collider(x+side*1.31,faceZ+.015,2*(1.31-LIFT_HALF_OPENING),.27),{minY:0,maxY:LIFT_HEAD,type:'wall'});
+  }
+  const top = LIFT_FRAME_TOP-.01;
+  walls.box(materials.wall,x,(3.64+top)/2,z,TILE,3.64-top,depth);
+  Object.assign(collider(x,z,TILE,depth),{minY:LIFT_HEAD,maxY:3.64,type:'header'});
 }
 function buildEntranceLeaf(parent,glass,frame,{x,z,bar,heights,railDepth}){
   const leaf=new THREE.Group();
@@ -354,6 +404,7 @@ export function buildHospital(layout, m, site=null, interior=null, {story=!!inte
   if(lift){
     const e=layout.elevator,liftFace=lift.userData.liftPlacement.faceZ;
     group.add(lift);
+    addLiftPortal(joinedWalls,m,lift,interior?.lowerHeight||1.12,collider);
     interactables.push({type:'elevator',label:'Call lift · enter to choose floor',x:e.x,z:e.z+.9});
     for(const leaf of lift.userData.lift.leaves)colliders.push(leaf.userData.bodyBounds);
     for(const side of [-1,1])Object.assign(collider(e.x+side*1.28,liftFace-1.4,.08,2.8),{minY:0,maxY:2.8,type:'lift-wall'});
@@ -433,7 +484,7 @@ export function buildHospital(layout, m, site=null, interior=null, {story=!!inte
     for(const b of [station.bounds,...station.extraBounds])colliders.push(footprint(b.x,b.z,b.w,b.d,b.h,0,'coffee-station'));
   }
   for(const seat of seatRequests)if(chairFits(seat.x,seat.z,seat.rotation,layout,colliders)){chair(batch,m,seat.x,seat.z,seat.rotation);seats.push(seat);}
-  addInteriorDetails(group,batch,m,layout,interior,{colliders});localizeSigns(group,interior);
+  addInteriorDetails(group,batch,m,layout,interior,{colliders,stairwell,stairBatch});localizeSigns(group,interior);
   const statics=[...batch.finish(),...joinedWalls.finish(group),...(stairwell?[...stairBatch.finish(),...stairWalls.finish(stairwell)]:[])];
   return { seats,stairwell,stairColliders,lift:lift?.userData.lift||null,workstations,entrances, group, colliders, interactables, fixtures, wallMeshes, statics, pharmacy:pharmacies[0]||null, pharmacies,bathrooms,operatingSets,
     disposeProps(){for(const props of [...bathrooms,...operatingSets])props.dispose();} };

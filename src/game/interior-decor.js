@@ -7,6 +7,8 @@ import {floralWallBand} from './wall-surfaces.js';
 export const NIGERIAN_PAINTINGS=[['artMarket','nigeria-market'],['artPottery','nigeria-pottery'],['artWeaving','nigeria-weaving'],['artBaskets','nigeria-baskets'],['artGarden','nigeria-garden'],['artLagoon','nigeria-lagoon'],['artTailor','nigeria-tailor'],['artCourtyard','nigeria-courtyard'],['artProduce','nigeria-produce'],['artTextiles','nigeria-textiles'],['artHarvest','nigeria-harvest'],['artCooking','nigeria-cooking']];
 export const NIGERIAN_FAMILY_ART=[["artFamily0", "nigeria-family-courtyard"], ["artFamily1", "nigeria-family-garden"], ["artFamily2", "nigeria-family-meal"], ["artFamily3", "nigeria-family-lagoon"], ["artFamily4", "nigeria-family-school"], ["artFamily5", "nigeria-family-gardening"], ["artFamily6", "nigeria-family-stories"], ["artFamily7", "nigeria-family-market"], ["artFamily8", "nigeria-family-preparing"], ["artFamily9", "nigeria-siblings-reading"], ["artFamily10", "nigeria-family-walk"], ["artFamily11", "nigeria-garden-watering"], ["artFamily12", "nigeria-grandparents-tea"], ["artFamily13", "nigeria-tailoring-family"], ["artFamily14", "nigeria-family-harvesting"], ["artFamily15", "nigeria-family-stall"], ["artFamily16", "nigeria-family-canoe"], ["artFamily17", "nigeria-family-homecoming"], ["artFamily18", "nigeria-family-craft"], ["artFamily19", "nigeria-family-porch"]];
 export const INDIAN_PAINTINGS=[["artIndia0", "india-family-courtyard"], ["artIndia1", "india-handloom"], ["artIndia2", "india-river-town"], ["artIndia3", "india-flower-stall"]];
+// Median of the bare plaster along the relief image's side borders.
+const FLORAL_PLASTER = '#e7ddd4';
 const ART={nigeria:[...NIGERIAN_PAINTINGS,...NIGERIAN_FAMILY_ART],india:INDIAN_PAINTINGS,romania:[['floral','egypt-floral'],['floorMarble','egypt-marble']]};
 async function decodeArt(blob){
  if(typeof createImageBitmap==='function')return createImageBitmap(blob,{imageOrientation:'flipY'});
@@ -16,7 +18,13 @@ async function decodeArt(blob){
 export function interiorArt(materials,country,maps){
  let controller,disposed=false,loaded=false,pending=null;const images=new Set(),jobs=[];
  for(const [name,file]of ART[country]||[]){const floor=name==='floorMarble',map=floor?materials.floor.map:new T.Texture();map.colorSpace=T.SRGBColorSpace;map.anisotropy=4;if(!floor){maps.push(map);materials[name]=new T.MeshStandardMaterial({color:'#ffffff',map,roughness:.85,...(name==='floral'?{emissive:'#ffffff',emissiveMap:map,emissiveIntensity:.035}:{})});}jobs.push({map,file,floor});}
- if(materials.floral){const band=floralWallBand({axis:'x',x:0,z:0}),map=materials.floral.map.clone();map.repeat.y=band.height/2.32;map.offset.y=(band.bottom-1.24)/2.32;maps.push(map);materials.floralHeader=materials.floral.clone();materials.floralHeader.map=materials.floralHeader.emissiveMap=map;}
+ if(materials.floral){
+  for (const wall of [materials.wall, materials.lowerWall].filter(Boolean)) {
+   wall.color.set(FLORAL_PLASTER);
+   wall.emissive.copy(wall.color);
+   wall.emissiveIntensity=materials.floral.emissiveIntensity;
+  }
+  const band=floralWallBand({axis:'x',x:0,z:0}),map=materials.floral.map.clone();map.repeat.y=band.height/2.32;map.offset.y=(band.bottom-1.24)/2.32;maps.push(map);materials.floralHeader=materials.floral.clone();materials.floralHeader.map=materials.floralHeader.emissiveMap=map;}
  return {load(signal){
   if(disposed)return Promise.reject(Error('Interior retired'));if(loaded||!jobs.length)return Promise.resolve();if(pending)return pending;
   controller=new AbortController();const active=controller,cancel=()=>active.abort(signal?.reason),decoded=new Set();if(signal?.aborted)cancel();else signal?.addEventListener('abort',cancel,{once:true});const timer=setTimeout(()=>active.abort(Error('Interior artwork could not load. Please retry.')),15000);
@@ -74,7 +82,7 @@ function vase(group,batch,m,p){const root=new T.Group();root.name=p.triage?'Gold
  batch.collider?.(p.x,p.z,.54,.54,1.45,0,'decorative-vase');batch.addObject(root);return root;
 }
 function vaseFits(p,layout,colliders){const cell=tileAt(p.x,p.z);if(layout.cells.get(key(cell.x,cell.z))?.room!=='hall')return false;if(layout.doors.some(d=>Math.hypot(d.x-p.x,d.z-p.z)<1.8||Math.hypot(d.x-.86-p.x,d.z-p.z)<2.1))return false;return !colliders.some(c=>(c.minY||0)<1.45&&(c.maxY??3)>0&&p.x+.29>c.minX&&p.x-.29<c.maxX&&p.z+.29>c.minZ&&p.z-.29<c.maxZ);}
-export function addCountryDecor(group,batch,m,layout,profile,{colliders=[]}={}){
+export function addCountryDecor(group,batch,m,layout,profile,{colliders=[],stairwell,stairBatch}={}){
  const faces=hallWallFaces(layout);
  if(profile.country==='nigeria'){
   m.artIndigo||=new T.MeshStandardMaterial({color:'#263d62',roughness:.95});
@@ -98,8 +106,31 @@ export function addCountryDecor(group,batch,m,layout,profile,{colliders=[]}={}){
   }
  }
  if(profile.country==='romania'){
-  group.userData.floralPanels=faces.length;group.userData.floralPanelBounds=[];
-  for(const face of faces){const band=floralWallBand(face.wall),plane=mesh('plane',band.window?m.floralHeader:m.floral,[2.94,band.height,1],[0,0,0]);plane.name='Ivory floral relief · solid hallway wall';plane.position.set(face.x,band.center,face.z);plane.rotation.y=face.rotation;group.add(plane);batch.addObject(plane);group.userData.floralPanelBounds.push({x:face.x,z:face.z,axis:face.wall.axis,side:face.side,...band});}
+  const door = layout.stairDoor;
+  const onLanding = wall => stairwell && wall.stairwell && wall.axis === 'x' && wall.z === door.z;
+  const reliefBounds = group.userData.floralPanelBounds = [];
+  function placeRelief(face, band, parent, targetBatch) {
+    const plane = mesh('plane', band.window ? m.floralHeader : m.floral, [2.94,band.height,1], [face.x,band.center,face.z], parent);
+    plane.name='Ivory floral relief · solid hallway wall';
+    plane.rotation.y=face.rotation;
+    targetBatch.addObject(plane);
+    reliefBounds.push({x:face.x,z:face.z,axis:face.wall.axis,side:face.side,...band,landing:parent===stairwell});
+  }
+
+  for (const face of faces) {
+    if (!onLanding(face.wall)) placeRelief(face,floralWallBand(face.wall),group,batch);
+  }
+  // The shifted landing wall is solid, even when its grid coordinate would
+  // normally receive an office window. Keep the complete relief attached to
+  // the enclosure so it travels with the shaft during floor transitions.
+  for (const wall of layout.walls) {
+    if (!onLanding(wall) || wall.door) continue;
+    const band = {bottom:1.24,top:3.56,height:2.32,center:2.4,window:false};
+    for (const side of [-1,1]) {
+      placeRelief({wall,side,x:wall.x,z:wall.z+side*.12,rotation:side<0?Math.PI:0},band,stairwell,stairBatch);
+    }
+  }
+  group.userData.floralPanels=reliefBounds.length;
   m.gold||=new T.MeshStandardMaterial({color:'#d4ad4c',metalness:.62,roughness:.28,emissive:'#49300d',emissiveIntensity:.16});m.flowerStem||=new T.MeshStandardMaterial({color:'#556d47',roughness:.85});
   const candidates=[...(layout.floor===0?[{x:3.7,z:31.2,triage:true}]:[]),{x:-5.2,z:29.5},{x:7.8,z:27},{x:7.8,z:-21},{x:-5.1,z:-21},...faces.map(f=>({x:f.x+(f.wall.axis==='z'?f.side*.2:0),z:f.z+(f.wall.axis==='x'?f.side*.2:0)}))],placed=[];
   for(const p of candidates){if(placed.some(q=>Math.hypot(p.x-q.x,p.z-q.z)<8)||!vaseFits(p,layout,colliders))continue;vase(group,batch,m,p);placed.push(p);if(placed.length===4)break;}group.userData.flowerVases=placed;

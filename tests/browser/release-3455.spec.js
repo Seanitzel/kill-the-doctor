@@ -16,7 +16,7 @@ async function enter(page, country) {
   await page.waitForFunction(() => window.__northline?.screen === 'game');
 }
 
-test('phone exterior prompt and Disguise & Evidence progress clear the controls', async ({page}, info) => {
+test('phone exterior prompts and the collapsible Disguise & Evidence checklist clear the controls', async ({page}, info) => {
   await page.setViewportSize({width:876, height:346});
   await enter(page, 'china');
   await page.evaluate(() => {
@@ -37,13 +37,21 @@ test('phone exterior prompt and Disguise & Evidence progress clear the controls'
   expect(overlaps(await bounds('.phone-launch'), await bounds('.interaction-prompt'))).toBe(false);
   expect(overlaps(await bounds('.special-assignment-hud'), await bounds('.phone-tools'))).toBe(false);
   for (const element of ['.phone-stance', '.phone-move', '.player-status']) {
-    expect(overlaps(await bounds('.mission-status-stack'), await bounds(element)), element).toBe(false);
+    expect(overlaps(await bounds('.china-status'), await bounds(element)), element).toBe(false);
   }
-  await expect(page.locator('.china-checks > span')).toHaveCount(6);
-  await page.locator('.mission-status-stack').evaluate(el => {el.scrollTop = el.scrollHeight;});
-  const last = await page.locator('.china-checks > span').last().boundingBox();
-  const card = await bounds('.mission-status-stack');
+  const checklist = page.getByRole('complementary', {name:'Disguise & Evidence checklist'});
+  await expect(checklist.locator('.china-checks > span')).toHaveCount(6);
+  const last = await checklist.locator('.china-checks > span').last().boundingBox();
+  const card = await checklist.boundingBox();
   expect(last.y + last.height).toBeLessThanOrEqual(card.y + card.height);
+  expect(await checklist.evaluate(node => node.scrollHeight <= node.clientHeight + 1)).toBe(true);
+  const character = await bounds('.player-status');
+  await page.getByRole('button', {name:'Collapse checklist'}).tap();
+  await expect(checklist).toBeHidden();
+  await expect(page.getByRole('button', {name:'Expand checklist'})).toHaveAttribute('aria-expanded','false');
+  expect(await bounds('.player-status')).toEqual(character);
+  await page.getByRole('button', {name:'Expand checklist'}).tap();
+  await expect(checklist).toBeVisible();
   const windows = await page.evaluate(() => {
     const lit = new Set();
     window.__ktd.engine.hospitals[0].group.traverse(o => {

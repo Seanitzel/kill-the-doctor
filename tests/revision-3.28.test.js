@@ -88,3 +88,20 @@ test('Venezuela uses neutral mid-grey floor and ceiling finishes without changin
   assert.notEqual(m.floor.map,m.ceiling.map);
  }finally{a.dispose();}
 });
+
+test('Romania keeps the entire hall relief on the landing enclosure, matching its plaster',()=>{
+ for(const floor of [0,1,2,4,5]){
+  const {style,layout,h,dispose}=hospital('romania',floor);
+  try {
+   const landing=h.group.userData.floralPanelBounds.filter(panel=>panel.landing);
+   assert.equal(landing.length,2);
+   assert.ok(landing.every(panel=>!panel.window&&panel.bottom===1.24&&panel.top===3.56));
+   assert.equal(style.materials.wall.color.getHexString(),'e7ddd4');
+   assert.equal(style.materials.lowerWall.color.getHexString(),style.materials.wall.color.getHexString());
+   const relief=h.stairwell.children.find(o=>o.isInstancedMesh&&o.material===style.materials.floral);
+   assert.equal(relief.count,2);
+   assert.equal(relief.material.map,style.materials.floral.map);
+   assert.equal(layout.stairDoor.z,landing[0].z+.12);
+  }finally{dispose();}
+ }
+});

@@ -2,6 +2,7 @@ import * as T from 'three';
 import {mergeGeometries} from 'three/addons/utils/BufferGeometryUtils.js';
 import {mesh} from './assets.js';
 import {assetUrl} from './asset-url.js';
+import {romanianMarbleTexture} from './interior-surfaces.js';
 import {tileAt,key,floorOrdinal} from './layout.js';
 import {floralWallBand} from './wall-surfaces.js';
 export const NIGERIAN_PAINTINGS=[['artMarket','nigeria-market'],['artPottery','nigeria-pottery'],['artWeaving','nigeria-weaving'],['artBaskets','nigeria-baskets'],['artGarden','nigeria-garden'],['artLagoon','nigeria-lagoon'],['artTailor','nigeria-tailor'],['artCourtyard','nigeria-courtyard'],['artProduce','nigeria-produce'],['artTextiles','nigeria-textiles'],['artHarvest','nigeria-harvest'],['artCooking','nigeria-cooking']];
@@ -15,7 +16,7 @@ async function decodeArt(blob){
  const url=URL.createObjectURL(blob),image=document.createElement('img');try{image.src=url;await image.decode();image.close=()=>image.removeAttribute('src');return image;}finally{URL.revokeObjectURL(url);}
 }
 // Each original painting has one owned map, shared by the floor assemblies.
-export function interiorArt(materials,country,maps){
+export function interiorArt(materials,country,maps,floorGrout){
  let controller,disposed=false,loaded=false,pending=null;const images=new Set(),jobs=[];
  for(const [name,file]of ART[country]||[]){const floor=name==='floorMarble',map=floor?materials.floor.map:new T.Texture();map.colorSpace=T.SRGBColorSpace;map.anisotropy=4;if(!floor){maps.push(map);materials[name]=new T.MeshStandardMaterial({color:'#ffffff',map,roughness:.85,...(name==='floral'?{emissive:'#ffffff',emissiveMap:map,emissiveIntensity:.035}:{})});}jobs.push({map,file,floor});}
  if(materials.floral){
@@ -29,7 +30,7 @@ export function interiorArt(materials,country,maps){
   if(disposed)return Promise.reject(Error('Interior retired'));if(loaded||!jobs.length)return Promise.resolve();if(pending)return pending;
   controller=new AbortController();const active=controller,cancel=()=>active.abort(signal?.reason),decoded=new Set();if(signal?.aborted)cancel();else signal?.addEventListener('abort',cancel,{once:true});const timer=setTimeout(()=>active.abort(Error('Interior artwork could not load. Please retry.')),15000);
   pending=(async()=>{try{const results=await Promise.all(jobs.map(async({map,file,floor})=>{const response=await fetch(assetUrl(`images/interiors/${file}.jpg`),{signal:active.signal});if(!response.ok&&response.status!==0)throw Error('Interior artwork could not load. Please retry.');const image=await decodeArt(await response.blob());if(disposed||active.signal.aborted){image.close();throw active.signal.reason||Error('Artwork cancelled');}decoded.add(image);return {map,image,floor};}));
-   for(const {map,image,floor}of results){if(floor){const canvas=document.createElement('canvas');canvas.width=canvas.height=512;const ctx=canvas.getContext('2d');ctx.drawImage(image,0,0,512,512);ctx.fillStyle='#74603e';for(let i=0;i<=4;i++){ctx.fillRect(i*128-.6,0,1.2,512);ctx.fillRect(0,i*128-.6,512,1.2);}map.image=canvas;image.close();decoded.delete(image);}else{images.add(image);map.image=image;}map.needsUpdate=true;}loaded=true;
+   for(const {map,image,floor}of results){if(floor){map.image=romanianMarbleTexture(image,floorGrout);image.close();decoded.delete(image);}else{images.add(image);map.image=image;}map.needsUpdate=true;}loaded=true;
   }catch(error){active.abort(error);for(const image of decoded)image.close();throw error;}finally{clearTimeout(timer);signal?.removeEventListener('abort',cancel);pending=null;}})();return pending;
  },dispose(){if(disposed)return;disposed=true;controller?.abort();for(const image of images)image.close();images.clear();}};
 }

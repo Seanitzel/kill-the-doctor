@@ -13,13 +13,13 @@ export const INTERIORS=Object.freeze({
  russia:{glassEnds:true,ceilingColor:'#b9cbd3',ceilingGrout:'#9baeb8',wall:'#e9eeec',lower:'#d5e0e3',floor:'#3677ad',grout:'#2e6191',accent:'#426d96',chair:'#5285a6',metal:'#b6c8d2',wood:'#bec8cf',style:'Russian blue clinical tiles'},
  venezuela:{grainy:true,ceilingColor:'#929292',ceilingGrout:'#717171',wall:'#e9dec7',lower:'#d4c6ad',floor:'#797979',grout:'#585858',accent:'#657b75',chair:'#7b9186',metal:'#9ca7a4',wood:'#b9aa92',style:'Venezuelan cream and grey'},
  america:{glassEnds:true,wall:'#e6e0d4',lower:'#d6cebb',floor:'#bf9562',grout:'#937044',accent:'#657c83',chair:'#537188',metal:'#afb8b8',wood:'#a77b4d',flooring:'wood',style:'American warm wood care'},
- romania:{ceiling:'coffered',floral:true,wall:'#e7ddd4',lower:'#e7ddd4',floor:'#f6f5f2',grout:'#b9a57d',accent:'#8a7652',chair:'#686c70',metal:'#bba16a',wood:'#a88b5e',flooring:'white-gold-marble',ornament:'geometry',style:'Romanian marble and gold'},
+ romania:{ceiling:'coffered',floral:true,wall:'#e7ddd4',lower:'#e7ddd4',floor:'#f6c497',grout:'#e4b184',accent:'#8a7652',chair:'#686c70',metal:'#bba16a',wood:'#a88b5e',flooring:'beige-marble',ornament:'geometry',style:'Romanian marble and gold'},
  uganda:{ceilingColor:'#987c5b',ceilingGrout:'#735f48',lowerHeight:2.0,wall:'#e7ddbf',lower:'#c5ab46',floor:'#b9ab89',grout:'#9b8f71',accent:'#8d824c',chair:'#8c896c',metal:'#9b9784',wood:'#8c7956',worn:true,style:'Ugandan yellow and cream wards'},
 });
 export function interiorFor(mission){return (mission?.playMode==='story'||mission?.playMode==='freestyle'&&!mission.country?.default)&&!mission.terror&&mission.mode!=='terror'?INTERIORS[mission.country?.id]||null:null;}
 // Finish values apply to the architectural surfaces only. The fixture field,
 // exposure, emissive panels and diffuse colours are shared with the original scene.
-const floorRoughness={america:.69,england:.72,russia:.48,romania:.36,france:.75};
+const floorRoughness={america:.69,england:.72,russia:.48,romania:.32,france:.75};
 function finishReflections(materials,country){
  const roughness=floorRoughness[country];
  if(!roughness)return;

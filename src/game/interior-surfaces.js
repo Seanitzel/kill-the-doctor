@@ -8,15 +8,15 @@ export function romanianMarbleTexture(source, grout){
  ctx.drawImage(source,0,0,SIZE,SIZE);
  const image=ctx.getImageData(0,0,SIZE,SIZE);
  const {data}=image;
- for(let i=0;i<data.length;i+=4){
-  const red=data[i],green=data[i+1],blue=data[i+2];
-  // The original gold veins are warmer than the stone. Use that difference
-  // to carry their detail into the new palette at the same texel coordinates.
-  const gold=T.MathUtils.clamp((red-blue)/126,0,1);
-  const white=250-blue*.26;
-  data[i]=T.MathUtils.lerp(white,167+red*.28,gold);
-  data[i+1]=T.MathUtils.lerp(white-1,108+green*.32,gold);
-  data[i+2]=T.MathUtils.lerp(white-4,45+blue*.34,gold);
+ for(let y=0;y<SIZE;y++)for(let x=0;x<SIZE;x++){
+  const i=(y*SIZE+x)*4,red=data[i],blue=data[i+2];
+  // Retain fine mineral detail and give the warmer veins a low-contrast
+  // ivory tone over the beige stone.
+  const stone=(blue-24)*.13+(noise(x/84,y/84)-.5)*9;
+  const vein=T.MathUtils.clamp((red-blue)/126,0,1);
+  data[i]=246+stone+vein*7;
+  data[i+1]=196+stone+vein*10;
+  data[i+2]=151+stone+vein*13;
  }
  ctx.putImageData(image,0,0);
  ctx.fillStyle=grout;
@@ -34,13 +34,13 @@ export function finishTexture(profile,ceiling=false){
  const canvas=document.createElement('canvas');canvas.width=canvas.height=SIZE;const c=canvas.getContext('2d');
  c.fillStyle=ceiling?profile.ceilingColor||'#d2b58c':profile.floor;c.fillRect(0,0,SIZE,SIZE);
  let seed=193;const random=()=>{seed=(Math.imul(seed,1664525)+1013904223)>>>0;return seed/4294967296;};
- const marble=!ceiling&&['marble','white-gold-marble'].includes(profile.flooring),gold=profile.flooring==='white-gold-marble';
+ const marble=!ceiling&&['marble','beige-marble'].includes(profile.flooring),beige=profile.flooring==='beige-marble';
  if(marble&&c.createImageData){
   const image=c.createImageData(SIZE,SIZE),data=image.data;
   for(let y=0;y<SIZE;y++)for(let x=0;x<SIZE;x++){
-   const u=x/SIZE,v=y/SIZE,warp=fbm(u*4,v*4),ribbon=Math.sin((u*1.8+v*.8+warp*1.65)*Math.PI*4),fine=Math.abs(Math.sin((u*3-v+warp)*Math.PI*13)),vein=Math.pow(1-Math.abs(ribbon),gold?13:22),cloud=fbm(u*8,v*8),i=(x+y*SIZE)*4;
-   const base=gold?[242+cloud*14,241+cloud*14,238+cloud*14]:[232+cloud*20,235+cloud*17,234+cloud*17];
-   const pigment=gold?[196+cloud*35,137+cloud*39,51+cloud*32]:[135,149,147];const strength=gold?Math.min(.96,vein*.88+(fine<.027?.25:0)):vein*.38;
+   const u=x/SIZE,v=y/SIZE,warp=fbm(u*4,v*4),ribbon=Math.sin((u*1.8+v*.8+warp*1.65)*Math.PI*4),vein=Math.pow(1-Math.abs(ribbon),beige?13:22),cloud=fbm(u*8,v*8),i=(x+y*SIZE)*4;
+   const base=beige?[243+cloud*9,193+cloud*9,148+cloud*9]:[232+cloud*20,235+cloud*17,234+cloud*17];
+   const pigment=beige?[250,217,185]:[135,149,147];const strength=vein*.38;
    for(let k=0;k<3;k++)data[i+k]=T.MathUtils.lerp(base[k],pigment[k],strength);data[i+3]=255;
   }c.putImageData(image,0,0);
  }

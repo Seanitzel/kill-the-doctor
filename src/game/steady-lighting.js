@@ -29,6 +29,7 @@ function blendSlot(body, slot, rank, prepare, apply) {
   ` + body.slice(start, end).replace(directLight, call => `
     #if ${rank}
     directLight.color *= weight;
+    if (blend) directLight.color *= ktdFlickerAt(sources[sampleIndex]);
     #endif
     ${call}
   `) + `
@@ -52,7 +53,7 @@ function fixedFixtureLights(lights, ranks, {blendPoints, softShadows, architectu
     points = points.replace(pointSlot, `${pointSlot}
       if (ktdSteady > .5 && UNROLLED_LOOP_INDEX < ${ranks}) {
         pointLight.position = (viewMatrix * vec4(ktdFixedFixture(UNROLLED_LOOP_INDEX).xyz, 1.)).xyz;
-        pointLight.color *= ktdFixtureBudget;
+        pointLight.color *= ktdFixtureBudget * ktdFlickerAt(ktdFixedFixture(UNROLLED_LOOP_INDEX).xyz);
       }
     `);
   }
@@ -103,7 +104,7 @@ function fixedFixtureLights(lights, ranks, {blendPoints, softShadows, architectu
       if (ktdSteady > .5 && UNROLLED_LOOP_INDEX == 0) {
         vec3 livePosition = spotLight.position;
         vec3 source = (viewMatrix * vec4(ktdFixedFixture(0).xyz, 1.)).xyz;
-        spotLight.color *= ktdSpotBudget;
+        spotLight.color *= ktdSpotBudget * ktdFlickerAt(ktdFixedFixture(0).xyz);
         ${fixSpot}
       }
     `);
@@ -127,6 +128,11 @@ function installFixtureSampling(shader, field, architectural) {
     uniform float ktdFixtureBudget;
     uniform float ktdSpotBudget;
     uniform sampler2D ktdFixtureMap;
+    uniform vec3 ktdFlickerFixture;
+    uniform float ktdFlickerLevel;
+    float ktdFlickerAt(vec3 fixture) {
+      return distance(fixture, ktdFlickerFixture) < .2 ? ktdFlickerLevel : 1.;
+    }
     ${blendedFixtureSampling(field.ranks)}
   ` + shader.fragmentShader;
   if (architectural) {
@@ -150,6 +156,8 @@ export class SteadyLighting {
    ktdFixtureBudget: {value: e.mobile ? .5 : .4},
    ktdSpotBudget: {value: .15},
    ktdFixtureMap: {value: null},
+   ktdFlickerFixture: {value: new T.Vector3()},
+   ktdFlickerLevel: {value: 1},
   };
   this.ranks = e.localLights?.length || 6;
   this.size = 128;
@@ -196,6 +204,9 @@ export class SteadyLighting {
     const architectural = !!material.userData.architecturalFinish && !floor;
     const compile = material.onBeforeCompile;
     const key = material.customProgramCacheKey;
+    // The default key reads onBeforeCompile. Capture it before replacing that
+    // hook so the latex skin and architectural shaders keep distinct programs.
+    const originalKey = key === T.Material.prototype.customProgramCacheKey ? key.call(material) : null;
     // Disposed materials can be uploaded again. Restore both hooks before
     // dropping the entry so a later install cannot nest shader patches.
     const retire = () => {
@@ -217,14 +228,16 @@ export class SteadyLighting {
      if (softShadows) lights = softenSpotShadows(shader, lights);
      shader.fragmentShader = shader.fragmentShader.replace('#include <lights_fragment_begin>', lights);
     };
-    material.customProgramCacheKey = () => key.call(material) +
+    material.customProgramCacheKey = () => (originalKey ?? key.call(material)) +
       `-hospital-lighting-${this.fixed ? this.ranks : 'dynamic'}-${+softShadows}${+blendPoints}${+architectural}${+floor}`;
     material.needsUpdate = true;
    }
   });
  }
 
- update(enabled, floor) {
+ update(enabled, floor, flickerFixture, flickerLevel = 1) {
+  this.uniforms.ktdFlickerLevel.value = flickerFixture ? flickerLevel : 1;
+  if (flickerFixture) this.uniforms.ktdFlickerFixture.value.copy(flickerFixture);
   this.uniforms.ktdSteady.value = enabled && this.fixed ? 1 : 0;
   this.uniforms.ktdFixtureMap.value = this.maps[floor] || this.maps[0] || null;
  }

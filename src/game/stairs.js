@@ -121,6 +121,7 @@ export function beginStairs(e, item) {
     direction: item.direction,
     age: 0,
     origin:e.floor,
+    initialYaw: e.yaw,
     approach:Math.hypot(e.playerPos.x-item.x,e.playerPos.z-item.z)>.03?{x:item.x,z:item.z,blocked:0}:null,
   };
   e.notify(item.direction > 0 ? "Walking upstairs…" : "Walking downstairs…");
@@ -166,7 +167,9 @@ export function advanceStairs(e, dt) {
         : forward > 0.3867
           ? Math.PI / 2
           : 0;
-  e.yaw=forward<.3867?Math.PI/2:forward>.6133?-Math.PI/2:T.MathUtils.lerp(Math.PI/2,-Math.PI/2,(forward-.3867)/.2266);
+  const flightYaw = T.MathUtils.lerp(Math.PI/2, -Math.PI/2, T.MathUtils.smoothstep(forward, .33, .67));
+  const turn = Math.atan2(Math.sin(flightYaw-s.initialYaw), Math.cos(flightYaw-s.initialYaw));
+  e.yaw = s.initialYaw + turn * T.MathUtils.smoothstep(s.age, 0, .85);
   poseStairWalk(e,dt,heading,s.direction);
   return true;
 }
@@ -207,8 +210,7 @@ function walkLanding(e,trip,dt){
   e.playerPos.set(door.x,0,doorApproach);
   e.player.root.position.copy(e.playerPos);
   if(e.camera)e.camera.position.y+=heightShift;
-  e.setFloor(trip.destination);
-  syncStairFloors(e);
+  e.setFloor(trip.destination, {stairArrival:true});
   e.notify(`${ALL_FLOORS[e.floor]} · open the stairwell door to enter`);
   e.emitHUD();
   return true;
@@ -227,6 +229,10 @@ export function stairSurface(x,z,direction=1){
 export function syncStairFloors(e){
   const layout=e.levels?.[e.floor],show=e.mission&&!e.mission.result&&(e.stairTravel||inStairwell(layout,e.playerPos));
   const ids=show?(layout.stairFloors||layout.publicFloors||[0,1,2]):[],ordinal=ids.indexOf(e.floor);
+  const previous = e.stairViews;
+  if (e.stairViewLayout === layout && e.stairViewOpen === !!show && previous) return;
+  e.stairViewLayout = layout;
+  e.stairViewOpen = !!show;
   const visible=new Map();
   e.hospitals?.forEach((hospital,id)=>{
     hospital.group.visible=id===e.floor;

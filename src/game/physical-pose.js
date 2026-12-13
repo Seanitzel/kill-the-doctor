@@ -38,7 +38,32 @@ export class PhysicalPose {
     this.save(b.Spine2);b.Spine2.rotation.x+=.16*w;this.model.updateWorldMatrix(true,true);return true;
   }
   leanToDesk(){for(const[name,angle]of[['Spine',.25],['Spine1',.12]]){const bone=this.bones[name];if(!bone)continue;this.save(bone);bone.quaternion.copy(this.records.get(bone).q);bone.rotation.x+=angle;}this.model.updateWorldMatrix(true,true);}
-  cover(direction,weight=1){const b=this.bones;if(!b.Spine)return false;this.begin();const local=this.v().copy(direction).applyQuaternion(this.model.getWorldQuaternion(this.q()).invert());if(b.Head){this.save(b.Head);b.Head.rotation.y+=Math.sign(local.x||local.z)*.65*(1-weight*.6);}for(const[name,scale]of[['Spine',.30],['Spine1',.18]]){const bone=b[name];if(!bone)continue;this.save(bone);bone.rotation.z-=local.x*scale*weight;bone.rotation.x+=local.z*scale*weight;bone.updateWorldMatrix(false,true);}return true;}
+  cover(direction, weight = 1) {
+    const {Spine, Spine1, Head} = this.bones;
+    if (!Spine) return false;
+    this.begin();
+    const local = this.v().copy(direction).applyQuaternion(this.model.getWorldQuaternion(this.q()).invert());
+    for (const [bone, scale] of [[Spine, .20], [Spine1, .12]]) {
+      if (!bone) continue;
+      this.save(bone);
+      bone.rotation.z -= local.x * scale * weight;
+      bone.rotation.x += local.z * scale * weight;
+    }
+    if (Head) {
+      this.save(Head);
+      // Rotate about world up, expressed in the head parent's frame. This
+      // avoids using the rig's tilted Euler axes or following the orbit camera.
+      const parent = Head.parent.getWorldQuaternion(this.q());
+      const facing = this.v(0, 0, 1).applyQuaternion(Head.getWorldQuaternion(this.q()));
+      const turn = Math.atan2(facing.z * direction.x - facing.x * direction.z,
+        facing.x * direction.x + facing.z * direction.z);
+      const axis = this.v(0, 1, 0).applyQuaternion(parent.invert());
+      Head.quaternion.premultiply(this.q().setFromAxisAngle(axis,
+        T.MathUtils.clamp(turn, -Math.PI/2, Math.PI/2) * weight));
+    }
+    this.model.updateWorldMatrix(true, true);
+    return true;
+  }
 
   stairFeet(surface){this.begin();for(const side of ['Left','Right']){const b=this.bones,foot=b[side+'Foot'];if(!foot)continue;const world=foot.getWorldPosition(this.v()),level=surface(world.x,world.z)+.075;if(world.y>=level)continue;world.y=level;const target=this.model.worldToLocal(world),q=foot.getWorldQuaternion(this.q());this.solve(b[side+'UpLeg'],b[side+'Leg'],foot,target,this.v(0,0,1));this.save(foot);foot.quaternion.copy(foot.parent.getWorldQuaternion(this.q()).invert().multiply(q));}this.model.updateWorldMatrix(true,true);return true;}
   torch(){const b=this.bones,hand=b.LeftHand;if(!b.LeftArm||!b.LeftForeArm||!hand||!b.LeftHandMiddle1)return false;this.begin();const target=this.point(b.LeftArm).add(this.v(.015,-.16,.36));this.solve(b.LeftArm,b.LeftForeArm,hand,target,this.v(1,-.3,0));

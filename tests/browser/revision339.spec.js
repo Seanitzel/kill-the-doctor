@@ -56,6 +56,10 @@ test('stairwell access doors control both trips while only the current full floo
     }
     const arrived=e.floor===1&&e.playerPos.y===0&&!groundHospital.group.visible;
     const facesExit=e.yaw===0&&e.playerPos.x===upper.x&&e.nearestInteractable()?.door===upper;
+    // The first landing frame stays responsive by retiring the old floor in
+    // small batches after the new floor is visible.
+    e.time += .5;
+    for(let i=0;e.floorRelease&&i<120;i++)e.releaseStairGraphics();
     const floorTextureResidency=e.renderer.properties.has(groundSign)===!e.mobile;
     move(0,1.95);
     const exitBlocks=e.playerPos.z<upper.z;

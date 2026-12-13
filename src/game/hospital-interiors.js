@@ -1,4 +1,5 @@
 import * as T from 'three';
+import {cofferedCeiling} from './coffered-ceiling.js';
 import {finishTexture} from './interior-surfaces.js';
 import {interiorArt,addCountryDecor} from './interior-decor.js';
 import {sign,mesh} from './assets.js';
@@ -12,7 +13,7 @@ export const INTERIORS=Object.freeze({
  russia:{glassEnds:true,ceilingColor:'#b9cbd3',ceilingGrout:'#9baeb8',wall:'#e9eeec',lower:'#d5e0e3',floor:'#3677ad',grout:'#2e6191',accent:'#426d96',chair:'#5285a6',metal:'#b6c8d2',wood:'#bec8cf',style:'Russian blue clinical tiles'},
  venezuela:{grainy:true,ceilingColor:'#929292',ceilingGrout:'#717171',wall:'#e9dec7',lower:'#d4c6ad',floor:'#797979',grout:'#585858',accent:'#657b75',chair:'#7b9186',metal:'#9ca7a4',wood:'#b9aa92',style:'Venezuelan cream and grey'},
  america:{glassEnds:true,wall:'#e6e0d4',lower:'#d6cebb',floor:'#bf9562',grout:'#937044',accent:'#657c83',chair:'#537188',metal:'#afb8b8',wood:'#a77b4d',flooring:'wood',style:'American warm wood care'},
- romania:{ceilingColor:'#d2ac4d',ceilingGrout:'#8e6a23',floral:true,wall:'#e8e1d4',lower:'#d5c8b3',floor:'#14191b',grout:'#74603e',accent:'#8a7652',chair:'#686c70',metal:'#bba16a',wood:'#a88b5e',flooring:'black-gold-marble',ornament:'geometry',style:'Romanian marble and gold'},
+ romania:{ceiling:'coffered',floral:true,wall:'#e8e1d4',lower:'#d5c8b3',floor:'#14191b',grout:'#74603e',accent:'#8a7652',chair:'#686c70',metal:'#bba16a',wood:'#a88b5e',flooring:'black-gold-marble',ornament:'geometry',style:'Romanian marble and gold'},
  uganda:{ceilingColor:'#987c5b',ceilingGrout:'#735f48',lowerHeight:2.0,wall:'#e7ddbf',lower:'#c5ab46',floor:'#b9ab89',grout:'#9b8f71',accent:'#8d824c',chair:'#8c896c',metal:'#9b9784',wood:'#8c7956',worn:true,style:'Ugandan yellow and cream wards'},
 });
 export function interiorFor(mission){return (mission?.playMode==='story'||mission?.playMode==='freestyle'&&!mission.country?.default)&&!mission.terror&&mission.mode!=='terror'?INTERIORS[mission.country?.id]||null:null;}
@@ -50,10 +51,14 @@ export function createInterior(base,mission){
  materials.lowerWall=materials.wall.clone();materials.lowerWall.color.set(profile.lower);
  const map=finishTexture(profile);maps.push(map);materials.floor.map=map;materials.floor.color.set('#ffffff');materials.floor.roughness=profile.worn||profile.grainy?.84:profile.flooring?.includes('marble')?.28:.46;materials.floor.metalness=0;if(profile.grainy){materials.floor.bumpMap=map;materials.floor.bumpScale=.012;}
  if(profile.plainCeiling){materials.ceiling.map=null;materials.ceiling.color.set(profile.plainCeiling);}
- else if(profile.ceiling||profile.ceilingColor){const ceiling=finishTexture(profile,true);maps.push(ceiling);materials.ceiling.map=ceiling;materials.ceiling.color.set('#ffffff');}
+ else if(profile.ceiling||profile.ceilingColor){const ceiling=profile.ceiling==='coffered'?cofferedCeiling():finishTexture(profile,true);maps.push(ceiling);materials.ceiling.map=ceiling;materials.ceiling.color.set('#ffffff');}
  if(mission.country.id==='romania'){
   const ceiling=materials.ceiling;
-  ceiling.metalness=.38;ceiling.roughness=.3;ceiling.emissive?.set('#78561c');ceiling.emissiveIntensity=.13;
+  ceiling.metalness=0;
+  ceiling.roughness=.83;
+  ceiling.emissive.set('#ffffff');
+  ceiling.emissiveMap=ceiling.map;
+  ceiling.emissiveIntensity=.09;
   // The finish keeps its gold diffuse and emissive response. Fixture glare
   // was a separate white specular lobe, strongest at corridor viewing angles.
   ceiling.onBeforeCompile=shader=>{

@@ -87,7 +87,10 @@ function addReferenceFacade(group,batch,site,left,right,z,floors){
  const colours=FACADES[site?.id];if(!colours)return false;
  const [stone,frame,glass,metal]=Object.values(colours).map(colour=>material(colour));
  glass.roughness=.24;glass.metalness=.18;
- const warm=material('#a38654',{emissive:'#f4bb65',emissiveIntensity:.4});
+ const warm = site.id === 'china'
+   ? material('#edf4ff', {emissive:'#f4f8ff', emissiveIntensity:.65, roughness:.4})
+   : material('#a38654', {emissive:'#f4bb65', emissiveIntensity:.4});
+ warm.name = 'Illuminated facade window';
  const trimLight=material('#f7e6bb',{emissive:'#ffd98e',emissiveIntensity:.35});
  const roof=floors*3.6,center=(left+right)/2,width=right-left,entry=1.5;
  const face=(m,x,y,w,h,depth=.15,offset=0)=>batch.box(m,x,y,z+offset+depth/2,w,h,depth);
@@ -114,7 +117,7 @@ function addReferenceFacade(group,batch,site,left,right,z,floors){
  face(stone,center,(3.6+roof)/2,width,roof-3.6);
  for(const [lo,hi] of [[left,-1.65],[4.65,right]]){
    const x=(lo+hi)/2,w=hi-lo;
-   face(stone,x,1.8,w,3.56);
+   face(stone,x,1.8,w,3.56,.14,.012);
    strip(x,1.68,w-.65,1.8,2.55,7);
  }
  face(frame,center,roof,width+.36,.32,.55);

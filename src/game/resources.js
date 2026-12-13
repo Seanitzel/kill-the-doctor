@@ -16,7 +16,7 @@ export function disposeObjectResources(root, {textures = false} = {}) {
 
 // Three can reupload these buffers and canvas textures when the floor is visited
 // again. Keep the scene objects and their state, including doors and props.
-export function releaseHiddenFloorGraphics(group, scene) {
+export function* hiddenFloorResources(group, scene) {
   const geometries = new Set(), textures = new Set();
   const seenMaterials = new Set();
   const visit = (object, collect) => {
@@ -37,6 +37,10 @@ export function releaseHiddenFloorGraphics(group, scene) {
   scene.traverseVisible(object => visit(object, 'delete'));
   textures.delete(scene.background);
   textures.delete(scene.environment);
-  for (const geometry of geometries) geometry.dispose();
-  for (const texture of textures) texture.dispose();
+  yield* geometries;
+  yield* textures;
+}
+
+export function releaseHiddenFloorGraphics(group, scene) {
+  for (const resource of hiddenFloorResources(group, scene)) resource.dispose();
 }

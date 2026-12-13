@@ -12,3 +12,6 @@ export const rescueDoctorCount=m=>storyMission(m)?.doctors||({relaxed:2,standard
 
 // Completed country interiors keep their lighting rules when selected in Freeplay.
 export const motionLighting=m=>STORY_MISSIONS[m?.country?.id]?.flicker??true;
+
+const outageCountries = new Set(['nigeria', 'india', 'venezuela', 'uganda']);
+export const powerOutages = mission => outageCountries.has(mission?.country?.id);

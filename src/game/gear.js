@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import {addLightwear} from './lightwear.js';
 import {NearestSamples} from './nearest-samples.js';
 import {disposeObjectResources} from './resources.js';
 import {mesh,material} from './assets.js';
@@ -81,9 +82,37 @@ export function playerAccessories(visual){
   const bezel=mesh('cylinder',metal,[.042,.045,.034],[0,0,.125],torch);bezel.rotation.x=Math.PI/2;
   const lens=mesh('cylinder',material('#d5eff4',{emissive:'#a8d9e8',emissiveIntensity:.5,roughness:.08}),[.035,.008,.035],[0,0,.15],torch);lens.rotation.x=Math.PI/2;
   const leftHand=visual.model?.getObjectByName('LeftHand'),footGroups=[];let torchSelected=false;
-  for(const side of ['Left','Right']){const bone=visual.model?.getObjectByName(side+'Foot');if(!bone)continue;const g=new THREE.Group();g.name='Upgraded lightweight footwear '+side;visual.root.add(g);const sole=mesh('box',dark,[.145,.045,.28],[0,-.065,.055],g);for(let i=0;i<5;i++)mesh('box',metal,[.148,.013,.018],[0,-.044,-.04+i*.045],g);mesh('box',material('#b8c8c5'),[.10,.018,.018],[0,-.012,-.060],g);g.visible=false;footGroups.push({g,bone});}
+  const regularShoes = [];
+  const hasLatexBoots = visual.model?.userData.premiumOutfit === 'latex';
+  if (!hasLatexBoots) {
+    visual.model?.traverse(object => {
+      if (object.visible && (object.userData.footwear || object.material?.name?.includes('Outfit_Footwear'))) regularShoes.push(object);
+    });
+    for (const side of ['Left', 'Right']) {
+      const bone = visual.model?.getObjectByName(side + 'Foot');
+      if (!bone) continue;
+      const g = new THREE.Group();
+      g.name = 'Upgraded lightweight footwear ' + side;
+      addLightwear(g);
+      if (visual.gender === 'female') g.scale.set(.89, .91, .91);
+      g.visible = false;
+      visual.root.add(g);
+      footGroups.push({g, bone});
+    }
+  }
+  let lightwear = false;
+  function updateFootwear(save) {
+    const eligible = visual.gender !== 'female' || !!visual.model?.userData.premiumOutfit;
+    const active = eligible && footGroups.length > 0 && !!save.upgrades?.shoes;
+    if (active !== lightwear) {
+      lightwear = active;
+      for (const shoe of regularShoes) shoe.visible = !active;
+      for (const {g} of footGroups) g.visible = active;
+    }
+    if (active) for (const {g, bone} of footGroups) follow(g, bone);
+  }
   const torchGrip=new THREE.Vector3(),localPoint=new THREE.Vector3(),localQ=new THREE.Quaternion(),rootQ=new THREE.Quaternion();
   function follow(object,bone){visual.root.updateWorldMatrix(true,true);object.position.copy(object.parent.worldToLocal(bone.getWorldPosition(localPoint)));object.quaternion.copy(object.parent.getWorldQuaternion(rootQ).invert().multiply(bone.getWorldQuaternion(localQ)));}
   const headPosition=new THREE.Vector3(),headQuaternion=new THREE.Quaternion(),rootQuaternion=new THREE.Quaternion();let disposed=false;
-  return {torch,torchGrip,setFlashlight(value){torchSelected=!!value;torch.visible=torchSelected;},update(save){torch.visible=torchSelected;if(torchSelected&&leftHand){const scale=torch.parent.getWorldScale(localPoint);torch.scale.set(1/scale.x,1/scale.y,1/scale.z);follow(torch,leftHand);const first=visual.model?.getObjectByName('LeftHandMiddle1'),tip=visual.model?.getObjectByName('LeftHandMiddle3'),index=visual.model?.getObjectByName('LeftHandIndex1'),ring=visual.model?.getObjectByName('LeftHandRing1');if(first&&tip&&index&&ring){torchGrip.copy(first.getWorldPosition(new THREE.Vector3())).add(tip.getWorldPosition(new THREE.Vector3())).multiplyScalar(.5);const forward=index.getWorldPosition(new THREE.Vector3()).sub(ring.getWorldPosition(new THREE.Vector3())).normalize(),facing=new THREE.Vector3(0,0,1).applyQuaternion(visual.root.getWorldQuaternion(rootQ));if(forward.dot(facing)<0)forward.negate();torch.position.copy(torch.parent.worldToLocal(torchGrip.clone().addScaledVector(forward,-.025)));torch.quaternion.copy(torch.parent.getWorldQuaternion(rootQ).invert().multiply(new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(0,0,1),forward)));}}for(const {g,bone}of footGroups){g.visible=!!save.upgrades?.shoes&&(visual.gender!=='female'||!!visual.model?.userData.premiumOutfit);if(g.visible)follow(g,bone);}regular.visible=save.loadout?.maskType==='regular';n95.visible=!regular.visible;mask.visible=!!(save.upgrades?.mask||save.upgrades?.n95||save.upgrades?.regularMask)&&!!save.loadout?.mask;jewelry.visible=!!save.appearance?.necklace||(save.appearance?.necklace===undefined&&!!save.appearance?.jewelry);earrings.visible=!!save.appearance?.earrings||(save.appearance?.earrings===undefined&&!!save.appearance?.jewelry);visual.root.updateMatrixWorld(true);if(!visual.head)group.position.set(0,1.68,0);if(neck){jewelry.position.copy(neckOffset);jewelry.quaternion.identity();}else jewelry.position.set(0,-.12,0);},dispose(){if(disposed)return;disposed=true;for(const o of [group,torch,...(neck?[jewelry]:[]),...footGroups.map(f=>f.g)]){disposeObjectResources(o);o.removeFromParent();}}};
+  return {torch,torchGrip,setFlashlight(value){torchSelected=!!value;torch.visible=torchSelected;},update(save){torch.visible=torchSelected;if(torchSelected&&leftHand){const scale=torch.parent.getWorldScale(localPoint);torch.scale.set(1/scale.x,1/scale.y,1/scale.z);follow(torch,leftHand);const first=visual.model?.getObjectByName('LeftHandMiddle1'),tip=visual.model?.getObjectByName('LeftHandMiddle3'),index=visual.model?.getObjectByName('LeftHandIndex1'),ring=visual.model?.getObjectByName('LeftHandRing1');if(first&&tip&&index&&ring){torchGrip.copy(first.getWorldPosition(new THREE.Vector3())).add(tip.getWorldPosition(new THREE.Vector3())).multiplyScalar(.5);const forward=index.getWorldPosition(new THREE.Vector3()).sub(ring.getWorldPosition(new THREE.Vector3())).normalize(),facing=new THREE.Vector3(0,0,1).applyQuaternion(visual.root.getWorldQuaternion(rootQ));if(forward.dot(facing)<0)forward.negate();torch.position.copy(torch.parent.worldToLocal(torchGrip.clone().addScaledVector(forward,-.025)));torch.quaternion.copy(torch.parent.getWorldQuaternion(rootQ).invert().multiply(new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(0,0,1),forward)));}}updateFootwear(save);regular.visible=save.loadout?.maskType==='regular';n95.visible=!regular.visible;mask.visible=!!(save.upgrades?.mask||save.upgrades?.n95||save.upgrades?.regularMask)&&!!save.loadout?.mask;jewelry.visible=!!save.appearance?.necklace||(save.appearance?.necklace===undefined&&!!save.appearance?.jewelry);earrings.visible=!!save.appearance?.earrings||(save.appearance?.earrings===undefined&&!!save.appearance?.jewelry);visual.root.updateMatrixWorld(true);if(!visual.head)group.position.set(0,1.68,0);if(neck){jewelry.position.copy(neckOffset);jewelry.quaternion.identity();}else jewelry.position.set(0,-.12,0);},dispose(){if(disposed)return;disposed=true;for(const shoe of regularShoes)shoe.visible=true;for(const o of [group,torch,...(neck?[jewelry]:[]),...footGroups.map(f=>f.g)]){disposeObjectResources(o);o.removeFromParent();}}};
 }

@@ -27,7 +27,7 @@ export function buildLift(layout,m){
   const headerY=2.745,headerHeight=.115,jambHeight=headerY-headerHeight/2;
   const leaves=[];
   for(const side of [-1,1]){
-    box('Lift brushed-steel jamb',m.steel,[.10,jambHeight,.13],[x+side*1.31,jambHeight/2,faceZ+.065]);
+    box('Lift brushed-steel jamb',m.steel,[.10,jambHeight,.15],[x+side*1.31,jambHeight/2,faceZ+.065]);
     const leaf=box(side<0?'Lift left sliding door':'Lift right sliding door',m.steel,[1.24,2.63,.045],[x+side*.62,1.345,faceZ+.060]);
     leaf.userData.side=side;
     if(side<0){
@@ -36,7 +36,7 @@ export function buildLift(layout,m){
       seam.scale.x=.01/1.24;
       seam.name='Lift central separation seam';
       for(const face of [-1,1]){
-        const line=mesh('plane',m.dark,[1,.99,1],[0,0,face*.58],seam);
+        const line=mesh('plane',m.dark,[1,.99,1],[0,0,face*.85],seam);
         line.rotation.y=face<0?Math.PI:0;
         line.castShadow=false;
       }
@@ -52,7 +52,7 @@ export function buildLift(layout,m){
   box('Lift threshold',m.steel,[2.72,.035,.19],[x,.025,faceZ+.085]);
   box('Lift overhead sign backing',m.dark,[3.30,.50,.025],[x,3.08,faceZ-.015]);
   const header=sign('↑  LIFT / STAIRS  ↓',layout.floor===3?'B  RESTRICTED     G  MAIN HOSPITAL':(layout.publicFloors?.length>3?layout.publicFloors.map(f=>`${FLOOR_CODES[f]} ${FLOORS[f]}`).join('   '):'G  CLINICAL     1  SPECIALISTS     2  ADVANCED'),3.3,.5);
-  header.name='Lift floor directory';header.position.set(x,3.08,faceZ);group.add(header);
+  header.name='Lift floor directory';header.position.set(x,3.08,faceZ+.026);group.add(header);
   box('Lift call panel',m.dark,[.24,.42,.035],[x+1.55,1.28,faceZ+.018]);
   box('Lift call button',m.steel,[.075,.075,.018],[x+1.55,1.24,faceZ+.043]);
   box('Lift call indicator',m.light,[.035,.018,.009],[x+1.55,1.39,faceZ+.042]);
@@ -149,8 +149,8 @@ export function buildHospital(layout, m, site=null, interior=null, {story=!!inte
     }else if (window) {
       wallCube(m.lowerWall||m.wall, x, WINDOW_SILL/2, z, sx, WINDOW_SILL, sz); wallCube(m.wall, x, WINDOW_HEAD+WINDOW_HEADER_HEIGHT/2, z, sx, WINDOW_HEADER_HEIGHT, sz);
       wallCube(m.glass, x, (WINDOW_SILL+WINDOW_HEAD)/2, z, horizontal?length:.065, WINDOW_HEAD-WINDOW_SILL, horizontal?.065:length);
-      wallCube(m.steel, x, 1.14, z, horizontal ? length : .21, .035, horizontal ? .21 : length);
-      wallCube(m.steel, x, 2.62, z, horizontal ? length : .21, .035, horizontal ? .21 : length);
+      wallCube(m.steel, x, WINDOW_SILL, z, horizontal ? length : .21, .035, horizontal ? .21 : length);
+      wallCube(m.steel, x, WINDOW_HEAD, z, horizontal ? length : .21, .035, horizontal ? .21 : length);
       wallCube(m.steel, x, 1.88, z, horizontal ? .04 : .20, 1.45, horizontal ? .20 : .04);
     } else if(m.lowerWall){const lower=interior?.lowerHeight||1.12;wallCube(m.lowerWall,x,lower/2,z,sx,lower,sz);wallCube(m.wall,x,(lower+3.64)/2,z,sx,3.64-lower,sz);}else wallCube(m.wall, x, 1.82, z, sx, 3.64, sz);
     wallCube(m.trim, x, .08, z, horizontal ? length : .22, .16, horizontal ? .22 : length);

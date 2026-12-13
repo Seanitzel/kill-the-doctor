@@ -10,7 +10,11 @@ export function fitPremium(model,person,item,h){
  const female=item.gender==='female',id=item.id,hips=point(model,'Hips'),neck=point(model,'Neck'),shoulder=point(model,'LeftArm'),radius=Math.abs(shoulder.x)+.012;
  const colour=person.accent||item.color,black=mat('#151920'),fabric=mat(colour,{roughness:id==='latex'?.20:id==='biker'?.38:.86,metalness:id==='latex'?.12:0}),silver=mat('#aeb8bf',{metalness:.88,roughness:.26}),cream=mat('#d8c8a6',{roughness:1}),cloth=mat(item.trim),pelvis=model.getObjectByName('Hips'),chest=model.getObjectByName('Spine2'),head=model.getObjectByName('Head');
  const own=o=>{o.userData.premiumOutfit=id;return o;};
- function add(g,b,m,name){return own(attach(model,model.getObjectByName(b),g,m,'Premium '+name));}
+ function add(g,b,m,name){
+  const mesh=own(attach(model,model.getObjectByName(b),g,m,'Premium '+name));
+  mesh.userData.footwear=/pump|heel|boot|lug sole/.test(name);
+  return mesh;
+ }
  function box(size,pos,b,m,name){const g=new T.BoxGeometry(...size);g.translate(...pos);return add(g,b,m,name);}
  function tube(a,b,r1,r2,bone,m,name){const g=new T.CylinderGeometry(r2,r1,a.distanceTo(b),16,1,true);g.applyQuaternion(new T.Quaternion().setFromUnitVectors(new T.Vector3(0,1,0),b.clone().sub(a).normalize()));g.translate(...a.clone().lerp(b,.5).toArray());return add(g,bone,m,name);}
  function skinned(geo,weights,m,name){const si=[],sw=[];for(let i=0;i<geo.attributes.position.count;i++){const p=new T.Vector3().fromBufferAttribute(geo.attributes.position,i),w=weights(p,i),sum=w.reduce((n,v)=>n+v[1],0)||1;for(let j=0;j<4;j++){si.push(j<w.length?Math.max(0,top.skeleton.bones.findIndex(b=>b.name===w[j][0])):0);sw.push(j<w.length?w[j][1]/sum:0);}}
@@ -86,7 +90,7 @@ export function fitPremium(model,person,item,h){
  }
  if(id==='latex'){
   // Deliberately retain the existing regular female boot geometry.
-  if(footwear){footwear.material.color.set(person.shoes||item.shoes);footwear.material.roughness=.30;}
+  if(footwear)footwear.material.color.set('#10141a');
  }else{
   if(footwear)footwear.visible=false;
   for(const side of ['Left','Right']){

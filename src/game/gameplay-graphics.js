@@ -1,4 +1,5 @@
-import {Scene} from 'three';
+import {Scene, Vector3} from 'three';
+const landingPosition = new Vector3();
 import {checkStartupContext,compileForStart,GraphicsStartupError} from './startup.js';
 
 // Phones warm the visible first frame. Other floors compile when first visited.
@@ -41,4 +42,29 @@ export function drawFirstGameplayFrame(engine){
    throw new GraphicsStartupError('The graphics driver could not draw the hospital.');
   }
  }
+}
+
+// Upload the landing's finishes and door signs during the stair walk. Keep
+// the destination floor hidden and avoid warming its distant rooms.
+export function warmStairLanding(engine) {
+  const trip = engine.stairTravel;
+  if (!trip || trip.age < .35 || !engine.renderer.initTexture) return;
+  if (!trip.landingTextures) {
+    const hospital = engine.hospitals[trip.destination];
+    const door = engine.levels[trip.destination].stairDoor;
+    const textures = new Set([
+      engine.materials.floor.map, engine.materials.ceiling.map, engine.materials.wall.map,
+    ].filter(Boolean));
+    hospital.group.traverse(object => {
+      if (!object.isMesh || object.isInstancedMesh || textures.size >= 18) return;
+      const {x, z} = object.getWorldPosition(landingPosition);
+      if (Math.hypot(x - door.x, z - door.z) > 8) return;
+      for (const material of Array.isArray(object.material) ? object.material : [object.material]) {
+        if (material?.map?.isCanvasTexture) textures.add(material.map);
+      }
+    });
+    trip.landingTextures = textures.values();
+  }
+  const texture = trip.landingTextures.next();
+  if (!texture.done) engine.renderer.initTexture(texture.value);
 }

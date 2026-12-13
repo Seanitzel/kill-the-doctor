@@ -324,6 +324,11 @@ function extendNeckSkin(model,skin,neck,{coordinates,inverseSkinMatrix,contour,w
   geometry.computeBoundingBox();
   geometry.computeBoundingSphere();
   const material=skin.material;
+  // One selected pigment across the mesh. Preserve only local facial marks,
+  // fading them out before the jaw so the skin extension has the same albedo.
+  material.normalMap = null;
+  material.roughnessMap = null;
+  material.aoMap = null;
   material.onBeforeCompile=shader=>{
     shader.vertexShader=shader.vertexShader
       .replace('#include <common>','#include <common>\nattribute float neckSkinBlend;\nvarying float vNeckSkinBlend;')
@@ -332,10 +337,8 @@ function extendNeckSkin(model,skin,neck,{coordinates,inverseSkinMatrix,contour,w
       .replace('#include <common>','#include <common>\nvarying float vNeckSkinBlend;')
       .replace('#include <map_fragment>',T.ShaderChunk.map_fragment.replace(
         'diffuseColor *= sampledDiffuseColor;',
-        // Normalize the atlas' neutral gray so it adds facial detail without
-        // darkening the whole face against the selected neck/chest albedo.
-        'vec3 detail = min(sampledDiffuseColor.rgb / 0.70, vec3(1.0));\n' +
-        'diffuseColor.rgb *= mix(detail, vec3(1.0), vNeckSkinBlend);\n' +
+        'float mark = 1.0 - smoothstep(0.36, 0.60, sampledDiffuseColor.r);\n' +
+        'diffuseColor.rgb *= 1.0 - 0.33 * mark * (1.0 - vNeckSkinBlend);\n' +
         'diffuseColor.a *= sampledDiffuseColor.a;'
       ));
   };

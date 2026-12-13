@@ -9,7 +9,7 @@ test('iPhone Romania loads beige marble with faint square joints and releases ar
   let beige=0;
   for(let i=0;i<data.length;i+=4){
    const red=data[i],green=data[i+1],blue=data[i+2];
-   if(red>215&&red-green>=30&&red-green<=52&&green-blue>=36&&green-blue<=48)beige++;
+   if(red>=198&&red<=240&&red-green>=36&&red-green<=50&&green-blue>=33&&green-blue<=41)beige++;
   }
   const green=(x,y)=>data[(y*512+x)*4+1];
   const joints=[128,256,384].flatMap(edge=>[

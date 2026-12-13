@@ -302,7 +302,9 @@ export class GameEngine {
     if(!country.default){this.materials.stripe.color.set(palette.accent);this.materials.blue.color.set(palette.accent).multiplyScalar(.72);this.materials.trim.color.set(palette.accent).multiplyScalar(.39);this.materials.wall.color.set(palette.wall).lerp(new THREE.Color(palette.accent),.045+(country.index%4)*.012);}
     this.interiorStyle=createInterior(this.materials,this.mission);if(this.interiorStyle)this.materials=this.interiorStyle.materials;
     for(const layout of this.levels){const h=buildHospital(layout,this.materials,country,this.interiorStyle?.profile,{infiltration:!!this.mission?.china,story:this.mission?.playMode==='story'&&!this.mission.terror&&this.mission.mode!=='terror'});this.hospitals.push(h);this.scene.add(h.group);yield layout.floor;}
-    this.steadyLighting=new SteadyLighting(this,{fixed:true});
+    // The four motion-lit country hospitals use the original player-local
+    // light pool. The default hospital keeps its current fixed rendering.
+    this.steadyLighting=new SteadyLighting(this,{fixed:country.default||!motionLighting(this.mission)});
     for(const h of this.hospitals)this.steadyLighting.install(h.group);
     this.steadyLighting.install(this.player?.root);
     this.navLayouts=this.levels.map((l,i)=>makeNavigation(l,this.hospitals[i].colliders));this.siteId=country.id;this.siteExpanded=expanded;this.siteSignature=signature;this.cameraObstacleCache=null;this.renderer.renderLists.dispose();
@@ -972,7 +974,7 @@ export class GameEngine {
     const flicker = motionLighting(this.mission) ? this.life?.flickerLevel() ?? 1 : 1;
     const privateOffice = this.objectives?.china;
     const officeLightsOff = this.floor === 0 && privateOffice?.case.lightsOff;
-    const steady = !dark && !officeLightsOff;
+    const steady = this.steadyLighting?.fixed && !dark && !officeLightsOff;
     this.steadyLighting?.update(steady, this.floor, this.life?.flicker?.fixture, flicker);
     const country = this.mission?.country?.id;
     this.ambient.intensity = dark ? .14 : ['america','england'].includes(country) ? 1.35 : country==='romania' ? 1.08 : .95; this.ambient.color.set(dark ? '#50647e' : '#d3e3f0'); this.rim.intensity = dark ? .3 : 2.5;

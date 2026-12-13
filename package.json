@@ -1,6 +1,6 @@
 {
   "name": "kill-the-doctor",
-  "version": "3.45.8",
+  "version": "3.45.9",
   "private": true,
   "type": "module",
   "scripts": {

@@ -87,8 +87,9 @@ function addReferenceFacade(group,batch,site,left,right,z,floors){
  const colours=FACADES[site?.id];if(!colours)return false;
  const [stone,frame,glass,metal]=Object.values(colours).map(colour=>material(colour));
  glass.roughness=.24;glass.metalness=.18;
- const warm = site.id === 'china'
-   ? material('#edf4ff', {emissive:'#f4f8ff', emissiveIntensity:.65, roughness:.4})
+ const china = site.id === 'china';
+ const warm = china
+   ? material('#edf4ff', {emissive:'#f4f8ff', emissiveIntensity:.65, roughness:.4, transparent:true, opacity:.30, depthWrite:false})
    : material('#a38654', {emissive:'#f4bb65', emissiveIntensity:.4});
  warm.name = 'Illuminated facade window';
  const trimLight=material('#f7e6bb',{emissive:'#ffd98e',emissiveIntensity:.35});
@@ -101,7 +102,11 @@ function addReferenceFacade(group,batch,site,left,right,z,floors){
    for(let i=0;i<=count;i++){
      const pane=x-w/2+i*step;
      face(metal,pane,y,.07,h,.13,.23);
-     if(litEvery&&i<count&&i%litEvery===0)face(warm,pane+step/2,y,step-.105,h-.10,.025,.274);
+     if(litEvery&&i<count&&i%litEvery===0){
+       // Blend the white pane once so the recessed glazing remains visible.
+       if(china)batch.add('plane',warm,pane+step/2,y,z+.299,step-.105,h-.10,1);
+       else face(warm,pane+step/2,y,step-.105,h-.10,.025,.274);
+     }
    }
  };
  const louvres=(x,y,w,h,spacing,depth=.45)=>{

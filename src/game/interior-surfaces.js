@@ -14,9 +14,9 @@ export function romanianMarbleTexture(source, grout){
   // ivory tone over the beige stone.
   const stone=(blue-24)*.13+(noise(x/84,y/84)-.5)*9;
   const vein=T.MathUtils.clamp((red-blue)/126,0,1);
-  data[i]=246+stone+vein*7;
-  data[i+1]=196+stone+vein*10;
-  data[i+2]=151+stone+vein*13;
+  data[i]=215+stone+vein*7;
+  data[i+1]=168+stone+vein*10;
+  data[i+2]=130+stone+vein*13;
  }
  ctx.putImageData(image,0,0);
  ctx.fillStyle=grout;
@@ -39,8 +39,8 @@ export function finishTexture(profile,ceiling=false){
   const image=c.createImageData(SIZE,SIZE),data=image.data;
   for(let y=0;y<SIZE;y++)for(let x=0;x<SIZE;x++){
    const u=x/SIZE,v=y/SIZE,warp=fbm(u*4,v*4),ribbon=Math.sin((u*1.8+v*.8+warp*1.65)*Math.PI*4),vein=Math.pow(1-Math.abs(ribbon),beige?13:22),cloud=fbm(u*8,v*8),i=(x+y*SIZE)*4;
-   const base=beige?[243+cloud*9,193+cloud*9,148+cloud*9]:[232+cloud*20,235+cloud*17,234+cloud*17];
-   const pigment=beige?[250,217,185]:[135,149,147];const strength=vein*.38;
+   const base=beige?[212+cloud*9,165+cloud*9,127+cloud*9]:[232+cloud*20,235+cloud*17,234+cloud*17];
+   const pigment=beige?[219,189,164]:[135,149,147];const strength=vein*.38;
    for(let k=0;k<3;k++)data[i+k]=T.MathUtils.lerp(base[k],pigment[k],strength);data[i+3]=255;
   }c.putImageData(image,0,0);
  }

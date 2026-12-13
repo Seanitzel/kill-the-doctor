@@ -53,21 +53,25 @@ test('phone exterior prompts and the collapsible Disguise & Evidence checklist c
   await page.getByRole('button', {name:'Expand checklist'}).tap();
   await expect(checklist).toBeVisible();
   const windows = await page.evaluate(() => {
-    const lit = new Set();
+    const lit = [];
     window.__ktd.engine.hospitals[0].group.traverse(o => {
-      if (o.material?.name === 'Illuminated facade window') lit.add(o.material.emissive.getHexString());
+      const m = o.material;
+      if (m?.name === 'Illuminated facade window') lit.push({
+        color:m.emissive.getHexString(), transparent:m.transparent, opacity:m.opacity, depthWrite:m.depthWrite,
+      });
     });
-    return [...lit];
+    return lit;
   });
-  expect(windows).toEqual(['f4f8ff']);
+  expect(windows).toEqual([{color:'f4f8ff', transparent:true, opacity:.30, depthWrite:false}]);
   await info.attach('phone-hud', {body:await page.screenshot(), contentType:'image/png'});
 });
 
-test('Uganda hallway lighting remains anchored while its fixture flicker and outages still work', async ({page}) => {
+for (const country of ['nigeria','india','venezuela','uganda']) {
+ test(country+' uses the dim player-local motion fixtures, including flicker and outages', async ({page}) => {
   const errors = [];
   page.on('pageerror', error => errors.push(error.message));
   page.on('console', message => { if (message.type()==='error') errors.push(message.text()); });
-  await enter(page, 'uganda');
+  await enter(page, country);
   const result = await page.evaluate(() => {
     const e = window.__ktd.engine;
     e.renderer.setAnimationLoop(null);
@@ -75,23 +79,26 @@ test('Uganda hallway lighting remains anchored while its fixture flicker and out
     e.playerPos.set(27,0,12);
     e.updateCamera(.1, true);
     e.updateLights();
-    const field = e.steadyLighting, before = field.uniforms.ktdFixtureMap.value;
+    const field = e.steadyLighting, fixtureBefore = e.overhead.position.clone();
     e.camera.updateMatrixWorld(true);
     const camera = e.camera.matrixWorld.clone();
     e.playerPos.set(27,0,-6);
     e.updateLights();
     const followsPlayer = e.overhead.target.position.distanceTo(e.playerPos) < .01;
-    const anchored = field.uniforms.ktdSteady.value === 1 && field.uniforms.ktdFixtureMap.value === before;
-    e.life.flicker = {fixture:e.hospitals[0].fixtures[0], start:e.mission.elapsed, floor:0, duration:2};
+    const fixed = field.uniforms.ktdSteady.value;
+    const fixtureChanged = !fixtureBefore.equals(e.overhead.position);
+    const ambient = e.ambient.intensity;
+    e.life.flicker = {fixture:e.overhead.position.clone(), start:e.mission.elapsed, floor:0, duration:2};
     e.life.flickerLevel = () => .25;
     e.updateLights();
-    const flicker = field.uniforms.ktdFlickerLevel.value;
+    const flicker = [e.localLights[0].intensity, e.overhead.intensity];
     e.renderScene();
     e.triggerBlackout(5);
     e.updateLights();
     e.renderScene();
-    return {anchored, followsPlayer, flicker, dark:e.blackout, outage:field.uniforms.ktdSteady.value, cameraStable:camera.equals(e.camera.matrixWorld)};
+    return {fixed, fixtureChanged, followsPlayer, ambient, flicker, dark:e.blackout, outage:e.ambient.intensity, cameraStable:camera.equals(e.camera.matrixWorld)};
   });
-  expect(result).toEqual({anchored:true, followsPlayer:false, flicker:.25, dark:5, outage:0, cameraStable:true});
+  expect(result).toEqual({fixed:0, fixtureChanged:true, followsPlayer:true, ambient:.95, flicker:[2.5,4.5], dark:5, outage:.14, cameraStable:true});
   expect(errors).toEqual([]);
-});
+ });
+}

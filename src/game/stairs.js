@@ -209,7 +209,12 @@ function walkLanding(e,trip,dt){
   e.stairTravel=null;
   e.playerPos.set(door.x,0,doorApproach);
   e.player.root.position.copy(e.playerPos);
-  if(e.camera)e.camera.position.y+=heightShift;
+  if(e.camera){
+    e.camera.position.y+=heightShift;
+    if(e.camera.position.clone&&e.camera.quaternion?.clone){
+      e.stairCameraExit={offset:e.camera.position.clone().sub(e.playerPos),orientation:e.camera.quaternion.clone(),age:0};
+    }
+  }
   e.setFloor(trip.destination, {stairArrival:true});
   e.notify(`${ALL_FLOORS[e.floor]} · open the stairwell door to enter`);
   e.emitHUD();
@@ -228,19 +233,24 @@ export function stairSurface(x,z,direction=1){
 // made the first visit to the shaft an expensive GPU load on mobile devices.
 export function syncStairFloors(e){
   const layout=e.levels?.[e.floor],show=e.mission&&!e.mission.result&&(e.stairTravel||inStairwell(layout,e.playerPos));
+  const door=layout?.stairDoor;
+  // A closed, opaque stairwell door hides the hospital on the other side.
+  // Keep drawing the already-visible shafts when the floor origin changes.
+  const sealed=!!(show&&door&&!door.open&&Math.abs(door.angle??0)<.035&&e.scene);
   const ids=show?(layout.stairFloors||layout.publicFloors||[0,1,2]):[],ordinal=ids.indexOf(e.floor);
   const previous = e.stairViews;
-  if (e.stairViewLayout === layout && e.stairViewOpen === !!show && previous) return;
+  if (e.stairViewLayout === layout && e.stairViewOpen === !!show && e.stairViewSealed === sealed && previous) return;
   e.stairViewLayout = layout;
   e.stairViewOpen = !!show;
+  e.stairViewSealed = sealed;
   const visible=new Map();
   e.hospitals?.forEach((hospital,id)=>{
-    hospital.group.visible=id===e.floor;
+    hospital.group.visible=id===e.floor&&!sealed;
     const shaft=hospital.stairwell;
     if(!shaft)return;
     const index=ids.indexOf(id);
     const connected=index>=0&&index!==ordinal&&!!e.scene;
-    const parent=connected?e.scene:hospital.group;
+    const parent=connected||sealed&&id===e.floor?e.scene:hospital.group;
     if(shaft.parent!==parent)parent.add(shaft);
     const offset=connected?(index-ordinal)*3.6:0;
     if(shaft.position.y!==offset)shaft.position.y=offset;

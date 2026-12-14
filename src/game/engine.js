@@ -7,11 +7,12 @@ import {motionLighting,powerOutages} from './story-missions.js';
 import {culturalAttire} from './cultural-attire.js';
 import {storyVoiceMode} from './story-voice-policy.js';
 import {CrowdIndex} from './crowd-index.js';
+import {collidersInBounds,nearbyColliders} from './collider-grid.js';
 import {createInterior,localizeSigns} from './hospital-interiors.js';
 import {DEFAULT_HOSPITAL} from './international.js';
 import {mixingYaw} from './office-mixing.js';
 import {MobileSmoothing} from './mobile-smoothing.js';
-import {renderPixelRatio} from './render-quality.js';
+import {renderPixelRatio,adaptRenderScale} from './render-quality.js';
 import {framePhase,poseElapsed} from './frame-pacing.js';
 import {CoverSystem} from './cover-system.js';
 import {CombatDamage} from './combat-damage.js';
@@ -23,6 +24,7 @@ import {INSTRUMENTS} from './china-rules.js';
 import {itchStrength} from './skin-irritation.js';
 import {SeatMotion} from './seat-motion.js';
 import {TargetThreat} from './target-threat.js';
+import {TargetOfficeInteraction} from './target-office.js';
 import {SecurityResponse} from './security-response.js';
 import {evidenceRoom,evidenceLabel} from './campaign-locations.js';
 import {announcementCaption} from './announcement-caption.js';
@@ -41,7 +43,7 @@ import {countryPerson} from './population.js';
 import {disposeHospital} from './hospital-disposal.js';
 import {PatientDetails} from './patient-details.js';
 import {HospitalExtras} from './hospital-extras.js';
-import {crowdStep,queueAtDoor,evacuationStep} from './crowd.js';
+import {crowdStep,queueAtDoor,evacuationStep,staffAvoidsPlayer,stepAsideForPlayer} from './crowd.js';
 import {CovertAssignments} from './covert.js';
 import {AntidoteStations} from './antidotes.js';
 import {PATIENT_PAGE_LINES} from './dialogue-v25.js';
@@ -95,8 +97,9 @@ export class GameEngine {
     this.ammo = 6; this.reserve = 30; this.reloading = 0; this.shotCooldown = 0; this.stamina = 100; this.impairment = 0; this.blackout = 0;
     this.playerPos = new THREE.Vector3(0, 0, 30); this.time = 0; this.hudClock = 0; this.menuTime = 0; this.npcs = [];this.crowdIndex=null; this.effects = [];
     this.scene = new THREE.Scene(); this.scene.background = new THREE.Color('#182c3b'); this.scene.fog = new THREE.FogExp2('#182c3b', .009);
-    this.camera = new THREE.PerspectiveCamera(58, 1, .08, 90);
+    this.camera = new THREE.PerspectiveCamera(58, 1, .12, 90);
     this.renderSize = new THREE.Vector2();
+    this.renderBudget={elapsed:0,frames:0,scale:1,fastWindows:0};
     this.hospitals=[];this.handlers={};
     try{
     this.renderer=this.createRenderer();this.smoothing=this.mobile&&!compatibility?new MobileSmoothing(this.renderer,{multisample:false}):null;
@@ -136,7 +139,29 @@ export class GameEngine {
       throw new GraphicsStartupError('The browser could not start the 3D display. Please try again.',{cause});
     }
   }
-  renderScene(){if(this.smoothing)this.smoothing.render(this.renderer,this.scene,this.camera);else this.renderer.render(this.scene,this.camera);}
+  renderScene(){
+    const hidden=[];
+    if(this.stairViewSealed){
+      // The opaque enclosure also hides the adjacent floor's characters and
+      // props. Keep their simulation running while avoiding a new GPU draw at
+      // each landing, including shadow draws of occluded actors.
+      const visible=new Set([this.player.root,this.beam]);
+      for(const id of this.stairViews.keys())visible.add(this.hospitals[id].stairwell);
+      for(const n of this.npcs)if(n.floor===this.floor&&inStairwell(this.levels[this.floor],n.pos))visible.add(n.visual.root);
+      for(const effect of this.effects)visible.add(effect.mesh);
+      for(const object of this.scene.children){
+        if(!object.visible||object.isLight||visible.has(object))continue;
+        object.visible=false;
+        hidden.push(object);
+      }
+    }
+    try{
+      if(this.smoothing)this.smoothing.render(this.renderer,this.scene,this.camera);
+      else this.renderer.render(this.scene,this.camera);
+    }finally{
+      for(const object of hidden)object.visible=true;
+    }
+  }
   buildFloor(layout){return buildHospital(layout,this.materials);}
   ensureAssets(){
     if(this.assets)return Promise.resolve(this.assets);
@@ -165,6 +190,7 @@ export class GameEngine {
             if (k === 'KeyJ') { e.stopImmediatePropagation(); this.hooks.journal?.(); } if (k === 'KeyR') this.reload(); if (k === 'KeyV') this.toggleAim(); if(k==='KeyG')this.toggleWeapon(); if(k==='KeyQ')this.switchWeapon(); if(k==='KeyB')this.toggleMask();if(k==='KeyH')this.toggleHide();if(k==='KeyP'){this.setPeek(true);if(this.cover)this.cover.keyDown=true;}
           }
         }
+        if(!this.keys.has(k)&&['KeyW','KeyA','KeyS','KeyD','ArrowUp','ArrowDown'].includes(k))this.moveInputAt=performance.now();
         this.keys.add(k);
       },
       keyup: e => this.keys.delete(e.code),
@@ -218,7 +244,7 @@ export class GameEngine {
   resize() {
     const w=this.container.clientWidth,h=this.container.clientHeight;
     if(!w||!h)return;
-    const ratio=renderPixelRatio({mobile:this.mobile,compatibility:this.compatibility,quality:this.settings.quality,deviceRatio:devicePixelRatio,width:w,height:h});if(Math.abs(this.renderer.getPixelRatio()-ratio)>.001)this.renderer.setPixelRatio(ratio);
+    const ratio=renderPixelRatio({mobile:this.mobile,compatibility:this.compatibility,quality:this.settings.quality,deviceRatio:devicePixelRatio,width:w,height:h,adaptiveScale:this.renderBudget?.scale});if(Math.abs(this.renderer.getPixelRatio()-ratio)>.001)this.renderer.setPixelRatio(ratio);
     this.camera.aspect=w/h;this.camera.updateProjectionMatrix();
     // CSS owns canvas size. Inline pixel heights become stale on iOS browser toolbars.
     this.renderer.setSize(w,h,false);
@@ -270,7 +296,7 @@ export class GameEngine {
     this.visitors=new HospitalVisitors(this);this.systems=new MissionSystems(this);this.incidents=new HospitalIncidents(this);this.incidents.setup();this.objectives=new AssignmentObjectives(this);this.antidotes=new AntidoteStations(this);this.covert=new CovertAssignments(this);this.extras=new HospitalExtras(this);this.arrivals=new EmergencyArrivals(this);
     localizeSigns(this.scene,this.interiorStyle?.profile);
     await task.stage('Preparing patient details',.84,'Finishing the hospital scene');
-    this.escapeThreats=new EscapeThreats(this);this.combat=new CombatDamage(this);this.securityResponse=new SecurityResponse(this);this.targetThreat=new TargetThreat(this);this.playerSeated=null;this.seatMotion=null;this.cover?.dispose();this.cover=new CoverSystem(this);this.patientDetails=new PatientDetails(this);this.systems.prepare();this.playerGear.update(mission.save);this.player.root.visible=true;
+    this.escapeThreats=new EscapeThreats(this);this.combat=new CombatDamage(this);this.securityResponse=new SecurityResponse(this);this.targetThreat=new TargetThreat(this);this.targetOffice=new TargetOfficeInteraction(this);this.playerSeated=null;this.seatMotion=null;this.cover?.dispose();this.cover=new CoverSystem(this);this.patientDetails=new PatientDetails(this);this.systems.prepare();this.playerGear.update(mission.save);this.player.root.visible=true;
     this.camera.position.set(.6,2.4,33.5);this.updateCamera(.1,true);this.updateLights();
     for(const n of this.npcs)n.visual.root.visible=n.floor===0&&distance(n.pos,this.playerPos)<34;
     this.updateExterior();
@@ -350,10 +376,10 @@ export class GameEngine {
     syncStairFloors(this);
     this.npcs.forEach(n => n.visual.root.visible = !n.hiddenDormant&&n.floor === floor && !n.evacuated);
     if (this.mobile && previousFloor?.group.visible === false) {
-      if (stairArrival) this.floorRelease = {group:previousFloor.group, readyAt:this.time + .32};
+      if (stairArrival) this.floorRelease = {group:previousFloor.group, readyAt:this.time + .65};
       else releaseHiddenFloorGraphics(previousFloor.group, this.scene);
     }
-    this.flash.shadow.needsUpdate = true;
+    this.flash.shadow.needsUpdate = this.flashlight||!this.flash.shadow.map;
   }
   setPhoneOpen(value){
     if(value&&!canTakeBreak(this))return false;
@@ -364,7 +390,7 @@ export class GameEngine {
   pause(value,{preserveRun=false}={}) { if(this.disposed)return;this.pauseRevision++;this.paused = value;this.lastFrameAt=-Infinity;this.clock.getDelta(); if(value&&preserveRun)this.liftRunState=!!this.touchInput.sprint;const run=preserveRun?(this.liftRunState??this.touchInput.sprint):false;this.keys.clear(); this.resetTouch();this.touchInput.sprint=!!run; this.aiming = false; this.audio.pause(value);if(!value)this.liftRunState=null; if(value){this.objectives?.china?.recorder.end(false);if(this.mission?.china)this.mission.china.progress=0;document.exitPointerLock?.();} }
   stop() { this.startGeneration++;this.startTask?.cancel();this.retireMission(); }
   retireMission() { this.stairTravel=null;this.liftRunState=null;this.setPhoneOpen(false);this.waitBreak?.clearSmoke();updateNightSky(this.hospitals?.[0]?.group,false,this.time);updateEveningWeather(this.hospitals?.[0]?.group,false,this.time);this.scene.background?.set?.('#182c3b');if(this.scene.fog&&this.scene.background?.isColor)this.scene.fog.color.copy(this.scene.background);this.pause(true);this.clearEffects(); this.weaponDrawn=false; this.player.root.visible = false; this.clearNPCs();this.mission=null;this.systems=null; this.flashlight = false; this.blackout = 0; this.setFloor(0);this.renderer.renderLists.dispose(); }
-  clearNPCs() { this.crowdIndex=null;this.cover?.dispose();this.cover=null;this.combat?.dispose();this.combat=null;this.playerInjury=null; this.escapeThreats?.dispose();this.escapeThreats=null;this.targetThreat=null;this.securityResponse?.dispose();this.securityResponse=null; this.arrivals?.dispose();this.arrivals=null; for(const level of this.levels||[])for(const door of level.doors){delete door.traffic;delete door.manualClosed;}this.cameraObstacleCache=null;this.patientDetails?.dispose();this.patientDetails=null;this.extras?.dispose();this.extras=null;this.covert?.dispose();this.covert=null;this.antidotes?.dispose();this.antidotes=null;this.objectives?.dispose();this.objectives=null;this.visitors?.dispose();this.visitors=null;this.incidents?.dispose();this.incidents=null;this.life?.dispose(); this.life=null; for (const n of this.npcs) {n.visual.root.removeFromParent();if(n.visual.dispose)n.visual.dispose();else disposeObjectResources(n.visual.root);} this.npcs = []; }
+  clearNPCs() { this.crowdIndex=null;this.cover?.dispose();this.cover=null;this.combat?.dispose();this.combat=null;this.playerInjury=null; this.escapeThreats?.dispose();this.escapeThreats=null;this.targetThreat=null;this.targetOffice=null;this.securityResponse?.dispose();this.securityResponse=null; this.arrivals?.dispose();this.arrivals=null; for(const level of this.levels||[])for(const door of level.doors){delete door.traffic;delete door.manualClosed;}this.cameraObstacleCache=null;this.patientDetails?.dispose();this.patientDetails=null;this.extras?.dispose();this.extras=null;this.covert?.dispose();this.covert=null;this.antidotes?.dispose();this.antidotes=null;this.objectives?.dispose();this.objectives=null;this.visitors?.dispose();this.visitors=null;this.incidents?.dispose();this.incidents=null;this.life?.dispose(); this.life=null; for (const n of this.npcs) {n.visual.root.removeFromParent();if(n.visual.dispose)n.visual.dispose();else disposeObjectResources(n.visual.root);} this.npcs = []; }
   clearEffects(){for(const effect of this.effects){effect.mesh.removeFromParent();disposeObjectResources(effect.mesh);}this.effects.length=0;}
   handleVisibility(){
     if(this.disposed)return;
@@ -578,7 +604,7 @@ export class GameEngine {
       m.legitimateDraw=!!confronting;
       if(!confronting&&this.weaponWitness()){this.weaponDrawn=false;this.aiming=false;m.finish(false,'A witness saw you draw a weapon without confronting the assigned target.');this.finish();return false;}
     }
-    this.weaponDrawn=true;return true;
+    this.weaponDrawn=true;this.targetThreat?.update();return true;
   }
   checkAssignmentWeaponWitness(aiming=this.aiming,ray=null){
     const m=this.mission;
@@ -694,7 +720,9 @@ export class GameEngine {
   lineOfSight(a, b,floor=this.floor) {
     if(this.objectives?.china?.glassPrivacy?.blocksSight(a,b,floor))return false;
     const dx = b.x - a.x, dz = b.z - a.z;
-    for (const c of this.hospitals[floor].colliders) {
+    const colliders=collidersInBounds(this.hospitals[floor].colliders,
+      Math.min(a.x,b.x)-.01,Math.min(a.z,b.z)-.01,Math.max(a.x,b.x)+.01,Math.max(a.z,b.z)+.01);
+    for (const c of colliders) {
       if(c.sightGlass)continue;
       const bounds=obstacleBounds(c);
       if((bounds.minY??0)>1.7)continue;
@@ -706,15 +734,30 @@ export class GameEngine {
   }
   canStand(x,z,radius=.3,floor=this.floor,from=null,actor=null,structureClearance=STRUCTURE_CLEARANCE){
     const cell=tileAt(x,z);if(!this.levels[floor].cells.has(key(cell.x,cell.z)))return false;
-    const colliders=this.hospitals[floor].colliders,stairs=this.levels[floor].stairBarrier;for(let i=stairs?-1:0;i<colliders.length;i++){const c=i<0?stairs:colliders[i];if(actor&&c.seatOwner===actor.id)continue;const b=c.object?c:obstacleBounds(c),r=(c.object||c.type==='wall')?Math.max(radius,structureClearance):radius;if(!blocksBody(b))continue;const depth=bodyPenetration(x,z,r,b);if(depth<=.00001)continue;if(from){const previous=bodyPenetration(from.x,from.z,r,b);if(previous>.00001&&depth<=previous+.000001)continue;}return false;}return true;
+    const stairs=this.levels[floor].stairBarrier;
+    const colliders=nearbyColliders(this.hospitals[floor].colliders,x,z,Math.max(radius,structureClearance));
+    if(stairs&&bodyPenetration(x,z,radius,stairs)>.00001&&(!from||bodyPenetration(x,z,radius,stairs)>bodyPenetration(from.x,from.z,radius,stairs)+.000001))return false;
+    for(const c of colliders){
+      if(actor&&c.seatOwner===actor.id||!blocksBody(c))continue;
+      const r=c.object||c.type==='wall'?Math.max(radius,structureClearance):radius;
+      const depth=bodyPenetration(x,z,r,c);
+      if(depth<=.00001)continue;
+      const previous=from?bodyPenetration(from.x,from.z,r,c):0;
+      if(previous>.00001&&depth<=previous+.000001)continue;
+      return false;
+    }
+    return true;
   }
-  nearStructure(pos,floor,radius=1.5){const list=this.hospitals?.[floor]?.colliders;if(!list)return false;for(let i=0;i<list.length;i++){const b=obstacleBounds(list[i]);if(blocksBody(b)&&circleOverlaps(pos.x,pos.z,radius,b))return true;}return false;}
+  nearStructure(pos,floor,radius=1.5){const list=this.hospitals?.[floor]?.colliders;if(!list)return false;for(const collider of nearbyColliders(list,pos.x,pos.z,radius)){const b=obstacleBounds(collider);if(blocksBody(b)&&circleOverlaps(pos.x,pos.z,radius,b))return true;}return false;}
   canMoveTo(x,z,structureClearance=STRUCTURE_CLEARANCE){
     if(!this.canStand(x,z,.3,this.floor,this.playerPos,null,structureClearance))return false;
-    for(const n of this.npcs){
+    for(const n of this.crowdIndex?.nearby(this.playerPos,this.floor)||this.npcs){
       if(n.hiddenDormant||n.floor!==this.floor||n.dead||n.evacuated||n.lying||n.baby)continue;
       const next=Math.hypot(x-n.pos.x,z-n.pos.z),current=distance(this.playerPos,n.pos);
-      if(next<.56&&next<current-.001)return false;
+      if(next<.56&&next<current-.001){
+        if(this.mission&&staffAvoidsPlayer(n))n.playerBumpUntil=this.mission.elapsed+.35;
+        return false;
+      }
     }
     return true;
   }
@@ -732,7 +775,7 @@ export class GameEngine {
       if (this.canMoveTo(this.playerPos.x, this.playerPos.z + dz / steps, structureClearance)) this.playerPos.z += dz / steps;
     }
   }
-  updatePlayer(dt) {
+  updatePlayer(dt,motionDt=dt) {
     syncStairFloors(this);
     if(advanceStairs(this,dt))return {moving:true,running:false};
     if(this.systems?.magnet)return {moving:false,running:false};
@@ -750,15 +793,15 @@ export class GameEngine {
     this.playerRunning=running;const speed = (running ? 5.5 : this.crouched ? 1.3 : this.aiming ? 1.85 : 3.35) * modifier * (this.impairment > 0 ? .53 : 1) * injurySpeed(this.playerInjury);
     const amount = Math.max(1,Math.hypot(f, strafe));
     const old = this.playerPos.clone();
-    const dx=(Math.sin(this.yaw)*f-Math.cos(this.yaw)*strafe)*speed*dt/amount;
-    const dz=(Math.cos(this.yaw)*f+Math.sin(this.yaw)*strafe)*speed*dt/amount;
+    const dx=(Math.sin(this.yaw)*f-Math.cos(this.yaw)*strafe)*speed*motionDt/amount;
+    const dz=(Math.cos(this.yaw)*f+Math.sin(this.yaw)*strafe)*speed*motionDt/amount;
     if(office?.mixingApproach&&!moving)office.moveToMixingPosition(dt);
     else {
       const stairs=dz<0&&Math.abs(dx)<-dz&&old.z+dz<=-17.38&&old.z>=-17.55&&this.levels[this.floor].stairLinks?.find(link=>Math.abs(old.x+dx-link.x)<.65);
       if(stairs&&beginStairs(this,stairs))return {moving:true,running:false};
       this.move(dx,dz);
     }
-    const actual = this.playerPos.distanceTo(old) / dt;this.playerSpeed=actual;
+    const actual = this.playerPos.distanceTo(old) / Math.max(.001,motionDt);this.playerSpeed=actual;
     this.player.root.position.copy(this.playerPos); this.player.root.position.y=this.playerPos.y;
     const coffeeOffice=this.objectives?.china||this.covert?.advanced,mixing=coffeeOffice?.poisonAction||coffeeOffice?.action,cup=coffeeOffice?.cupPoint||coffeeOffice?.cup?.position;const desiredYaw = this.cover?.active?.normal?Math.atan2(this.cover.active.normal.x,this.cover.active.normal.z):mixing?mixingYaw(this.playerPos,cup):office?.mixingApproach?Math.atan2(office.mixingApproach.x-old.x,office.mixingApproach.z-old.z):this.aiming || !moving ? this.yaw : Math.atan2(Math.sin(this.yaw) * f - Math.cos(this.yaw) * strafe, Math.cos(this.yaw) * f + Math.sin(this.yaw) * strafe);
     this.player.root.rotation.y += Math.atan2(Math.sin(desiredYaw - this.player.root.rotation.y), Math.cos(desiredYaw - this.player.root.rotation.y)) * Math.min(1, dt * 12);
@@ -787,14 +830,14 @@ export class GameEngine {
         cache.connected = connected;
         for (const [id, offset] of this.stairViews) {
           const hospital = this.hospitals[id], layout = this.levels[id];
-          const walls = id === this.floor ? [] : hospital.stairColliders;
+          const walls = hospital.stairColliders;
           for (const collider of [...walls, ...(layout.stairCameraBounds || [])]) {
             const bounds = obstacleBounds(collider);
-            connected.push({...bounds, minY:(bounds.minY ?? 0) + offset, maxY:(bounds.maxY ?? 3.6) + offset});
+            connected.push({...bounds,object:collider.object,heightOffset:offset,minY:(bounds.minY ?? 0) + offset,maxY:(bounds.maxY ?? 3.6) + offset});
           }
         }
       }
-      return cache.obstacles.slice(0,-2).concat(connected);
+      return connected;
     }
     return cache.obstacles;
   }
@@ -819,6 +862,15 @@ export class GameEngine {
     // Contract immediately against geometry. Recover gently once space is clear.
     this.cameraClearance=snap?fraction:Math.min(fraction,(this.cameraClearance??fraction)+(1-Math.exp(-dt*6))*.12);
     this.camera.position.copy(focus).lerp(orbital,this.cameraClearance);
+    const exit=snap?null:this.stairCameraExit;
+    let blend=1;
+    if(exit){
+      exit.age+=dt;
+      blend=THREE.MathUtils.smoothstep(exit.age,0,.42);
+      this.camera.position.lerp(this.playerPos.clone().add(exit.offset),1-blend);
+      this.camera.position.lerp(focus,1-cameraFraction(focus,this.camera.position,obstacles,clearance));
+    }
+    if(blend===1)this.stairCameraExit=null;
     const horizontal=Math.hypot(this.camera.position.x-focus.x,this.camera.position.z-focus.z);
     const scoped=aiming&&this.weaponKind==='sniper';
     const ahead=scoped?60:aiming?12:this.mobile?1.6:4;
@@ -830,7 +882,9 @@ export class GameEngine {
     look.sub(orbital).add(this.camera.position);
     if(this.phoneOpen&&!this.phoneCollapsed&&this.container.clientWidth>=600){const w=this.container.clientWidth,h=this.container.clientHeight;this.camera.setViewOffset(w,h,w*.22,0,w,h);}
     if(this.instrumentView&&this.objectives?.china){const view=this.objectives.china.trayView;const w=this.container.clientWidth,h=this.container.clientHeight;this.camera.setViewOffset(w,h,0,h*.26,w,h);this.camera.position.copy(view.position);this.camera.lookAt(view.target);this.camera.fov=46;this.camera.updateProjectionMatrix();this.player.root.visible=false;return;}
-    this.camera.lookAt(look); this.camera.fov = THREE.MathUtils.lerp(this.camera.fov, scoped?19:THREE.MathUtils.clamp((this.mobile ? (aiming ? 52 : 60) : (aiming ? 48 : 58))/Math.sqrt(zoom),36,82), Math.min(1, dt * 9)); this.camera.updateProjectionMatrix();
+    this.camera.lookAt(look);
+    if(exit&&blend<1)this.camera.quaternion.slerp(exit.orientation,1-blend);
+    this.camera.fov = THREE.MathUtils.lerp(this.camera.fov, scoped?19:THREE.MathUtils.clamp((this.mobile ? (aiming ? 52 : 60) : (aiming ? 48 : 58))/Math.sqrt(zoom),36,82), Math.min(1, dt * 9)); this.camera.updateProjectionMatrix();
     this.updateTorch();
     this.rim.position.copy(focus).add(new THREE.Vector3(0, 1, 0));
     // Hide the avatar as a whole so proximity never overrides hidden glasses,
@@ -852,10 +906,12 @@ export class GameEngine {
     if(n.path.length)n.wait=0;n.routeGoal={x:goal.x,z:goal.z};n.routeAt=this.mission.elapsed;n.blocked=0;if(!n.path.length)n.wait=Math.max(n.wait||0,.8);return n.path.length>0;
   }
   doorOnRoute(n){
+    const doors=this.levels[n.floor].doors.filter(d=>d.pivot&&distance(n.pos,d)<3.3);
+    if(!doors.length)return;
     const from={x:n.pos.x,y:1,z:n.pos.z},points=[];let length=0,last=from;
     for(let index=n.cursor;index<n.path.length&&length<5;index++){const point={...world(n.path[index].x,n.path[index].z),y:1};length+=distance(last,point);points.push([last,point]);last=point;}
-    return this.levels[n.floor].doors.filter(d=>d.pivot&&distance(n.pos,d)<3.3).sort((a,b)=>distance(n.pos,a)-distance(n.pos,b)).find(d=>{
-      const portal=obstacleBounds({object:{...d,angle:0}});return points.some(([a,b])=>segmentHit3D(a,b,portal,STRUCTURE_CLEARANCE)!==null);
+    return doors.sort((a,b)=>distance(n.pos,a)-distance(n.pos,b)).find(d=>{
+      const portal=obstacleBounds({object:d},{angle:0});return points.some(([a,b])=>segmentHit3D(a,b,portal,STRUCTURE_CLEARANCE)!==null);
     });
   }
   waitForDoor(n,dt){
@@ -876,6 +932,8 @@ export class GameEngine {
   }
   updateNPCs(dt) {
     const mission = this.mission;this.crowdIndex=new CrowdIndex(this.npcs);
+    this.targetThreat?.update();
+    if(mission.result)return;
     if(this.camera){this.viewFrustum ||= new THREE.Frustum();this.viewMatrix ||= new THREE.Matrix4();this.npcSphere ||= new THREE.Sphere(new THREE.Vector3(),1.8);this.camera.updateMatrixWorld();this.viewMatrix.multiplyMatrices(this.camera.projectionMatrix,this.camera.matrixWorldInverse);this.viewFrustum.setFromProjectionMatrix(this.viewMatrix);}
     for (const n of this.npcs) {
       if(n.hiddenDormant){n.visual.root.visible=false;n.movementSpeed=0;n.path=[];continue;}
@@ -886,7 +944,7 @@ export class GameEngine {
       let speed = 0;
       const hostile=['police','security'].includes(n.role)&&!n.evacuating&&securityAlert(mission);
       n.wait -= dt;n.reaction=Math.max(0,(n.reaction||0)-dt);
-      const directed=this.prepareOfficeYield(n)||this.escapeThreats?.prepare(n)||this.targetThreat?.prepare(n)||this.securityResponse?.prepare(n)||(n.panicUntil>mission.elapsed&&!n.evacuating&&!n.reporting&&!n.accompliceHeld)||this.systems?.prepareNPC(n);if(mission.result)return;
+      const directed=this.targetThreat?.prepare(n)||this.targetOffice?.prepare(n)||this.prepareOfficeYield(n)||this.escapeThreats?.prepare(n)||this.securityResponse?.prepare(n)||(n.panicUntil>mission.elapsed&&!n.evacuating&&!n.reporting&&!n.accompliceHeld)||this.systems?.prepareNPC(n);if(mission.result)return;
       if(!directed&&hostile && local && n.wait < 0) {
         this.routeNPC(n,this.playerPos);n.wait=.85;
       } else if (!directed && !hostile && !n.stationary && !n.activity && !n.reaction && n.cursor >= n.path.length && n.wait < 0) {
@@ -902,7 +960,12 @@ export class GameEngine {
       const previousX=n.pos.x,previousZ=n.pos.z;
       if(n.path?.[n.cursor]&&!n.activity&&!n.reaction){const point=world(n.path[n.cursor].x,n.path[n.cursor].z),id=`${n.cursor}:${point.x}:${point.z}`,gap=distance(n.pos,point);if(n.progress?.id!==id||gap<n.progress.gap-.12)n.progress={id,gap,at:mission.elapsed};else if(mission.elapsed-n.progress.at>3.5){this.systems?.rerouteCrowd(n);n.passing=null;n.yieldUntil=mission.elapsed+.2;n.progress=null;}}
 
-      let destination = n.activity || n.reaction ? null : n.path[n.cursor];
+      const pressured=local&&d<2&&this.aiming&&this.weaponDrawn&&!!(n.complicity||n.wasHidden)&&
+        (n.pos.x-this.playerPos.x)*Math.sin(this.yaw)+(n.pos.z-this.playerPos.z)*Math.cos(this.yaw)>d*.72&&
+        this.lineOfSight(n.pos,this.playerPos,n.floor);
+      const aside=local&&!hostile&&!n.targetFlee&&(pressured||n.playerSidestep||n.playerBumpUntil>mission.elapsed)&&stepAsideForPlayer(this,n,dt,pressured);
+      let destination = aside || n.activity || n.reaction ? null : n.path[n.cursor];
+      while(destination&&distance(n.pos,world(destination.x,destination.z))<.0001)destination=n.path[++n.cursor];
       if(destination&&this.waitForDoor(n,dt))destination=null;
       if (destination) {
         const p = world(destination.x, destination.z), dist = distance(n.pos, p);if(n.evacuating&&dist<.14){n.cursor++;continue;}
@@ -911,7 +974,7 @@ export class GameEngine {
         speed=n.evacuating?(n.blind?1.25:(n.evacSpeed||4)):n.reporting?4.1:hostile?mission.difficulty==='hard'?3.6:2.65:n.speed;
         if(speed>3.7&&this.nearStructure(n.pos,n.floor))speed=3.2;
         speed*=injurySpeed(n.injury);
-        const dx=p.x-n.pos.x,dz=p.z-n.pos.z,step=Math.min(dist,speed*dt),nx=n.pos.x+dx/Math.max(dist,.001)*step,nz=n.pos.z+dz/Math.max(dist,.001)*step;
+        const step=Math.min(dist,(pressured?Math.max(speed,3.6):speed)*dt);
         if((n.evacuating||n.reporting?evacuationStep:crowdStep)(this,n,p,step,dt)){n.blocked=0;if(distance(n.pos,p)<.055)n.cursor++;}
         else{speed=0;n.blocked=(n.blocked||0)+dt;if(n.blocked>2.4){if(!this.systems?.rerouteCrowd(n)){n.path=[];n.wait=.5+(n.routine%3)*.12;}n.blocked=0;n.passing=null;if(n.recruit)n.recruit.nextRoute=mission.elapsed+.5;}}
 
@@ -923,14 +986,14 @@ export class GameEngine {
       n.animationVisible=local&&d<70&&inView&&(d<30||this.time>=(n.nextDistantPose||0));
       if(n.animationVisible){n.nextDistantPose=this.time+.12;
         const poseDt=poseElapsed(n,this.time,dt);
-        n.visual.animate(this.time + (n.routine || 0), speed, poseDt,{running:!!(n.evacuating||n.reporting)&&!n.blind&&speed>1.5});this.visitors?.animate(n,this.time,speed);
+        n.visual.animate(this.time + (n.routine || 0), speed, poseDt,{running:!!(n.evacuating||n.reporting||n.targetFlee||pressured)&&!n.blind&&speed>1.5});this.visitors?.animate(n,this.time,speed);
         if(n.recruit?.weapon?.visible&&n.visual.hand){this.contactGrip ||= new THREE.Vector3();n.visual.root.updateMatrixWorld(true);n.visual.hand.getWorldPosition(this.contactGrip);n.visual.root.worldToLocal(this.contactGrip);n.recruit.weapon.position.copy(this.contactGrip);n.recruit.weapon.position.z+=.04;}
       }
       if (local && n.role === 'security' && d < 5 && this.playerRunning && mission.state !== 'escape') mission.suspicion = Math.min(100, mission.suspicion + dt*(4/(1+(this.mission.save.upgrades.shoes||0)*.5)));
       if (n.role==='police' && local && d < .85 && this.lineOfSight(n.pos, this.playerPos)) this.captureTime += dt;
     }
     this.objectives?.china?.afterNPCMovement?.();if(mission.result)return;
-    this.securityResponse?.update(dt);this.targetThreat?.update(dt);
+    this.securityResponse?.update(dt);
     this.captureTime = Math.max(0, this.captureTime - dt * .3);
     if (this.captureTime > 1.1) { this.mission.finish(false, 'Security intercepted you before you reached safety.'); this.finish(); }
   }
@@ -1043,14 +1106,18 @@ export class GameEngine {
     const frameAt=Number.isFinite(timestamp)?timestamp:performance.now(),limit=this.presentationOnly?30:this.mission?(this.paused?15:this.mobile?60:Infinity):30;
     const phase=framePhase(this.lastFrameAt,frameAt,limit);if(phase===null)return;
     this.lastFrameAt=phase;
-    this.syncViewport();
+    if(frameAt>=(this.nextViewportCheck||0)){this.syncViewport();this.nextViewportCheck=frameAt+200;}
     const dt = Math.min(this.clock.getDelta(), .25); this.time += dt;this.performance.frames++;const now=performance.now();if(now-this.performance.last>1000){this.performance.fps=this.performance.frames*1000/(now-this.performance.last);this.performance.frames=0;this.performance.last=now;}
     if(this.presentationOnly){if(this.storyMusic)this.audio.update(dt,0,false,false,false,false);return;}
     if(this.playerCollapse&&this.mission?.result&&!this.playerCollapse.bodyFall?.settled){updateBodyFall(this.playerCollapse,dt,this);this.playerPos.copy(this.player.root.position);if(this.playerCollapse.bodyFall.settled)this.finish();}
     if (this.mission && !this.paused && !this.mission.result) {
       this.mission.tick(dt); if (this.mission.result) {this.finish();return;}
       else {
-        const mission=this.mission;this.updatePlayer(dt);if(this.mission!==mission||mission.result)return;
+        const mission=this.mission;
+        // Ordinary 15–60 fps input keeps the authored speed. A blocked
+        // renderer must not replay the stall as one long movement step.
+        const motionDt=Math.min(dt,.075,this.moveInputAt===undefined?dt:Math.max(0,(now-this.moveInputAt)/1000));
+        this.updatePlayer(dt,motionDt);if(this.mission!==mission||mission.result)return;
         if(this.introPending&&mission.elapsed>1.2){this.introPending=false;this.say('Attention medical staff. Please return to your assigned departments. Your next consultation is waiting.','PUBLIC ADDRESS');}
         for(const system of [this.incidents,this.objectives,this.covert,this.extras,this.systems,this.escapeThreats,this.arrivals]){system?.update(dt);if(this.mission!==mission||mission.result)return;}
         this.updateNPCs(dt);if(this.mission!==mission||mission.result)return;
@@ -1064,13 +1131,14 @@ export class GameEngine {
     this.updateLights();
     for (let i = this.effects.length - 1; i >= 0; i--) { const e = this.effects[i]; e.life -= dt; if (e.life <= 0) { this.scene.remove(e.mesh); e.mesh.geometry.dispose(); e.mesh.material.dispose(); this.effects.splice(i, 1); } }
     this.renderScene();
+    if(this.renderBudget&&this.mission&&!this.paused&&!this.stairTravel&&!this.stairCameraExit&&adaptRenderScale(this.renderBudget,dt))this.resize();
     if (this.stairTravel && !this.paused) warmStairLanding(this);
     this.releaseStairGraphics();
     if(!this.paused)this.objectives?.china?.recorder.capture(frameAt);
   }
   releaseStairGraphics() {
     const pending = this.floorRelease;
-    if (!pending || this.time < pending.readyAt) return;
+    if (!pending || this.stairCameraExit || this.time < pending.readyAt) return;
     if (pending.group.visible) {
       this.floorRelease = null;
       return;
@@ -1086,7 +1154,7 @@ export class GameEngine {
       resource.value.dispose();
     } while (performance.now() - start < 1.5);
   }
-  setTouchMove(forward,strafe){if(this.paused)return;this.touchInput.forward=clamp(forward,-1,1);this.touchInput.strafe=clamp(strafe,-1,1);this.inputEvents.move++;}
+  setTouchMove(forward,strafe){if(this.paused)return;if((forward||strafe)&&!this.touchInput.forward&&!this.touchInput.strafe)this.moveInputAt=performance.now();this.touchInput.forward=clamp(forward,-1,1);this.touchInput.strafe=clamp(strafe,-1,1);this.inputEvents.move++;}
   zoomTouch(ratio){if(!this.paused)this.cameraZoom=cameraZoom(this.cameraZoom,ratio);}
   lookTouch(dx,dy){if(this.paused)return;this.yaw-=clamp(dx,-60,60)*.0032*this.settings.sensitivity*(this.aiming?.48:1);this.pitch=clamp(this.pitch-clamp(dy,-60,60)*.0016*this.settings.sensitivity*(this.aiming?.48:1),-.2,.7);this.inputEvents.look++;}
   aimRay() {

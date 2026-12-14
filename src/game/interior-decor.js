@@ -5,6 +5,7 @@ import {assetUrl} from './asset-url.js';
 import {romanianMarbleTexture} from './interior-surfaces.js';
 import {tileAt,key,floorOrdinal} from './layout.js';
 import {floralWallBand} from './wall-surfaces.js';
+import {emitSurfaceColor} from './surface-emission.js';
 export const NIGERIAN_PAINTINGS=[['artMarket','nigeria-market'],['artPottery','nigeria-pottery'],['artWeaving','nigeria-weaving'],['artBaskets','nigeria-baskets'],['artGarden','nigeria-garden'],['artLagoon','nigeria-lagoon'],['artTailor','nigeria-tailor'],['artCourtyard','nigeria-courtyard'],['artProduce','nigeria-produce'],['artTextiles','nigeria-textiles'],['artHarvest','nigeria-harvest'],['artCooking','nigeria-cooking']];
 export const NIGERIAN_FAMILY_ART=[["artFamily0", "nigeria-family-courtyard"], ["artFamily1", "nigeria-family-garden"], ["artFamily2", "nigeria-family-meal"], ["artFamily3", "nigeria-family-lagoon"], ["artFamily4", "nigeria-family-school"], ["artFamily5", "nigeria-family-gardening"], ["artFamily6", "nigeria-family-stories"], ["artFamily7", "nigeria-family-market"], ["artFamily8", "nigeria-family-preparing"], ["artFamily9", "nigeria-siblings-reading"], ["artFamily10", "nigeria-family-walk"], ["artFamily11", "nigeria-garden-watering"], ["artFamily12", "nigeria-grandparents-tea"], ["artFamily13", "nigeria-tailoring-family"], ["artFamily14", "nigeria-family-harvesting"], ["artFamily15", "nigeria-family-stall"], ["artFamily16", "nigeria-family-canoe"], ["artFamily17", "nigeria-family-homecoming"], ["artFamily18", "nigeria-family-craft"], ["artFamily19", "nigeria-family-porch"]];
 export const INDIAN_PAINTINGS=[["artIndia0", "india-family-courtyard"], ["artIndia1", "india-handloom"], ["artIndia2", "india-river-town"], ["artIndia3", "india-flower-stall"]];
@@ -18,14 +19,17 @@ async function decodeArt(blob){
 // Each original painting has one owned map, shared by the floor assemblies.
 export function interiorArt(materials,country,maps,floorGrout){
  let controller,disposed=false,loaded=false,pending=null;const images=new Set(),jobs=[];
- for(const [name,file]of ART[country]||[]){const floor=name==='floorMarble',map=floor?materials.floor.map:new T.Texture();map.colorSpace=T.SRGBColorSpace;map.anisotropy=4;if(!floor){maps.push(map);materials[name]=new T.MeshStandardMaterial({color:'#ffffff',map,roughness:.85,...(name==='floral'?{emissive:'#ffffff',emissiveMap:map,emissiveIntensity:.035}:{})});}jobs.push({map,file,floor});}
+ for(const [name,file]of ART[country]||[]){const floor=name==='floorMarble',map=floor?materials.floor.map:new T.Texture();map.colorSpace=T.SRGBColorSpace;map.anisotropy=4;if(!floor){maps.push(map);materials[name]=new T.MeshStandardMaterial({color:'#ffffff',map,roughness:.85,...(name==='floral'?{emissive:'#ffffff',emissiveIntensity:.035}:{})});}jobs.push({map,file,floor});}
  if(materials.floral){
   for (const wall of [materials.wall, materials.lowerWall].filter(Boolean)) {
    wall.color.set(FLORAL_PLASTER);
    wall.emissive.copy(wall.color);
    wall.emissiveIntensity=materials.floral.emissiveIntensity;
   }
-  const band=floralWallBand({axis:'x',x:0,z:0}),map=materials.floral.map.clone();map.repeat.y=band.height/2.32;map.offset.y=(band.bottom-1.24)/2.32;maps.push(map);materials.floralHeader=materials.floral.clone();materials.floralHeader.map=materials.floralHeader.emissiveMap=map;}
+  const band=floralWallBand({axis:'x',x:0,z:0}),map=materials.floral.map.clone();map.repeat.y=band.height/2.32;map.offset.y=(band.bottom-1.24)/2.32;maps.push(map);materials.floralHeader=materials.floral.clone();materials.floralHeader.map=map;
+  emitSurfaceColor(materials.floral);
+  emitSurfaceColor(materials.floralHeader);
+ }
  return {load(signal){
   if(disposed)return Promise.reject(Error('Interior retired'));if(loaded||!jobs.length)return Promise.resolve();if(pending)return pending;
   controller=new AbortController();const active=controller,cancel=()=>active.abort(signal?.reason),decoded=new Set();if(signal?.aborted)cancel();else signal?.addEventListener('abort',cancel,{once:true});const timer=setTimeout(()=>active.abort(Error('Interior artwork could not load. Please retry.')),15000);

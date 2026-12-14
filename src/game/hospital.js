@@ -14,6 +14,7 @@ import * as THREE from 'three';
 import { world, tileAt, key, TILE, ALL_FLOORS as FLOORS, ALL_FLOOR_CODES as FLOOR_CODES, STAIR_LANDING_DOOR_Z } from './layout.js';
 import { Batcher, mesh, sign, bed, chair, desk, monitor, material } from './assets.js';
 import {addBathroom,addOperatingSet} from './accessibility-props.js';
+import {LIFT_SEAM_WIDTH} from './lift-doors.js';
 export function liftWallPlacement(layout){
   const e=layout.elevator;
   return {x:e.x,wallZ:e.z-TILE/2,faceZ:e.z-TILE/2+.13};
@@ -23,14 +24,16 @@ const LIFT_HEAD = 2.66;
 const LIFT_FRAME_TOP = 2.81;
 const LIFT_RETURN_INNER = 1.37;
 
-function liftLeafFinish(finish) {
+function liftLeafFinish(finish,side) {
   const material = finish.clone();
-  const reveal = {value:.014 / LIFT_HALF_OPENING};
+  const reveal = {value:LIFT_SEAM_WIDTH / LIFT_HALF_OPENING};
+  const edge = {value:side};
   material.onBeforeCompile = shader => {
     shader.uniforms.ktdLiftReveal = reveal;
+    shader.uniforms.ktdLiftEdge = edge;
     shader.vertexShader = shader.vertexShader
-      .replace('#include <common>', '#include <common>\nvarying float vLiftDoorEdge;')
-      .replace('#include <begin_vertex>', '#include <begin_vertex>\nvLiftDoorEdge = .5 - position.x;');
+      .replace('#include <common>', '#include <common>\nvarying float vLiftDoorEdge;\nuniform float ktdLiftEdge;')
+      .replace('#include <begin_vertex>', '#include <begin_vertex>\nvLiftDoorEdge = .5 + ktdLiftEdge * position.x;');
     shader.fragmentShader = shader.fragmentShader
       .replace('#include <common>', '#include <common>\nvarying float vLiftDoorEdge;\nuniform float ktdLiftReveal;')
       .replace('#include <color_fragment>', `#include <color_fragment>
@@ -39,8 +42,9 @@ function liftLeafFinish(finish) {
         float pixel = max(.0001, fwidth(vLiftDoorEdge));
         float nearEdge = clamp(vLiftDoorEdge - pixel*.5, 0., 1.);
         float farEdge = min(1., vLiftDoorEdge + pixel*.5);
-        float coverage = clamp((ktdLiftReveal-nearEdge)/max(.0001,farEdge-nearEdge), 0., 1.);
-        diffuseColor.rgb *= 1. - .88 * coverage;`);
+        float ktdSeam = clamp((ktdLiftReveal-nearEdge)/max(.0001,farEdge-nearEdge), 0., 1.);
+        diffuseColor.rgb *= 1. - .84 * ktdSeam;`)
+      .replace('#include <roughnessmap_fragment>', '#include <roughnessmap_fragment>\nroughnessFactor = mix(roughnessFactor, .86, ktdSeam);');
   };
   return {material,reveal};
 }
@@ -53,7 +57,6 @@ export function buildLift(layout,m){
   finish.name = 'Satin lift metal';
   finish.roughness = Math.max(finish.roughness, .42);
   finish.userData.blendFixtureLighting = true;
-  const seam = liftLeafFinish(finish);
   // Keep each surface at a distinct depth. The header and jamb share an edge,
   // and the wall extensions tuck behind the outer edges of the steel frame.
   box('Lift cabin floor',m.dark,[2.52,.05,2.85],[x,.015,faceZ-1.4]);
@@ -63,11 +66,12 @@ export function buildLift(layout,m){
   box('Lift cabin light',m.light,[1.4,.035,1.6],[x,2.718,faceZ-1.35]);
   const leaves=[];
   for(const side of [-1,1]){
+    const seam = liftLeafFinish(finish,side);
     const jambWidth = 2*(1.31-LIFT_HALF_OPENING);
     box('Lift brushed-steel jamb',finish,[jambWidth,LIFT_HEAD,.27],[x+side*1.31,LIFT_HEAD/2,faceZ+.015]);
     const leaf=box(side<0?'Lift left sliding door':'Lift right sliding door',
-      side<0?seam.material:finish,[LIFT_HALF_OPENING,2.63,.045],[x+side*LIFT_HALF_OPENING/2,1.345,faceZ+.060]);
-    if (side<0) leaf.userData.reveal=seam.reveal;
+      seam.material,[LIFT_HALF_OPENING,2.63,.045],[x+side*LIFT_HALF_OPENING/2,1.345,faceZ+.060]);
+    leaf.userData.reveal=seam.reveal;
     leaf.userData.side=side;
     leaf.userData.bodyBounds=footprint(x+side*LIFT_HALF_OPENING/2,faceZ+.060,LIFT_HALF_OPENING,.07,2.7,0,'lift-door');
     leaf.userData.bodyBounds.dynamic=true;

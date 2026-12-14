@@ -126,12 +126,12 @@ export class CovertAssignments{
     this.statusSign?.update(this.targetOfficeClear(),this.target?.dead);if(this.advanced)return;const target=this.target;if(!target||target.dead||!this.cup)return;
     const appointment=e.life?.targetCase;
     if(this.targetOfficeClear())this.targetAwaySince??=now;else this.targetAwaySince=null;
-    if(this.targetPhase==='working'&&now>=this.nextTargetBreak&&(!appointment||appointment.completed)){
+    if(this.targetPhase==='working'&&now>=this.nextTargetBreak&&(!appointment||appointment.completed)&&!e.targetOffice?.engaged(target)&&!target.targetFlee){
       e.life?.speak(target,"Please have a seat. I'll be back in a few minutes.",true);target.speed=2.1;target.activity=null;target.path=[];target.reaction=0;this.targetAbsence=nextOfficeAbsence(e,this.coffeeOffice,this.targetVisits++);this.bathroomGoal=this.targetAbsence.goal;this.targetPhase='outbound';this.bathroomUntil=null;e.routeNPC(target,this.bathroomGoal);
     }
     if(this.targetPhase==='outbound'&&distance(target.pos,this.bathroomGoal)<.5){this.targetPhase='bathroom';this.bathroomUntil=now+14;target.activity='rest';target.path=[];}
     if(this.targetPhase==='bathroom'&&now>=this.bathroomUntil){this.targetPhase='returning';target.activity=null;e.routeNPC(target,this.coffeeGoal);}
-    if(this.targetPhase==='returning'&&distance(target.pos,this.coffeeGoal)<.5){e.life?.speak(target,'Please come in.',true);this.targetPhase='drinking';this.lastCoffeeAt=now;this.drinkUntil=now+5;target.activity='drink';target.path=[];target.visual.root.rotation.y=Math.atan2(this.cup.position.x-target.pos.x,this.cup.position.z-target.pos.z);if(this.tampered)this.consumedAt=now;}
+    if(this.targetPhase==='returning'&&!target.targetFlee&&distance(target.pos,this.coffeeGoal)<.5){if(!this.tampered)e.targetOffice?.invite(target,this.coffeeOffice);this.targetPhase='drinking';this.lastCoffeeAt=now;this.drinkUntil=now+5;target.activity='drink';target.path=[];target.visual.root.rotation.y=Math.atan2(this.cup.position.x-target.pos.x,this.cup.position.z-target.pos.z);if(this.tampered)this.consumedAt=now;}
     if(this.targetPhase==='drinking'&&now>=this.drinkUntil){this.targetPhase='working';this.nextTargetBreak=now+30;target.activity='rest';target.path=[];}
     if(this.consumedAt!==null&&now>=this.consumedAt+7){if(e.eliminateCoffeeTarget(target)&&target.visual.head){const foam=mesh('sphere',material('#e3eadf'),[.026,.012,.014],[0,.015,.10],target.visual.head);foam.name='Fictional coffee effect foam';}}
   }

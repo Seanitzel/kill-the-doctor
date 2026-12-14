@@ -1,24 +1,71 @@
 const distance=(a,b)=>Math.hypot(a.x-b.x,a.z-b.z);
-// Commit to one passing side until clear. Changing side each blocked frame is
-// what made patients orbit the player and flick between walking and idle.
+// Route around the obstruction before rejoining the original path. The
+// detour uses the original route direction instead of rotating a lateral
+// vector toward the destination at every step.
 export function crowdStep(engine,n,goal,step,dt){
  if(step>.12){const count=Math.ceil(step/.12);let moved=false;for(let i=0;i<count;i++)moved=crowdStep(engine,n,goal,step/count,dt/count)||moved;return moved;}
- const dx=goal.x-n.pos.x,dz=goal.z-n.pos.z,dist=Math.hypot(dx,dz);if(dist<.001)return false;
- const vx=dx/dist,vz=dz/dist,amount=Math.min(dist,step),now=engine.mission.elapsed;
- // A person near the route is not necessarily in the way. Take the clear
- // direct step first; premature side waypoints made people orbit seats/goals.
- const x=n.pos.x+vx*amount,z=n.pos.z+vz*amount;
- if(engine.npcCanMoveTo(n,x,z)){n.pos.x=x;n.pos.z=z;n.crowdBlocked=0;if(n.passing&&(n.passing.blocker.x-n.pos.x)*vx+(n.passing.blocker.z-n.pos.z)*vz<-.2)n.passing=null;return true;}
- const people=(engine.crowdIndex?.nearby(n.pos,n.floor)||engine.npcs).filter(o=>o!==n&&o.floor===n.floor&&!o.dead&&!o.evacuated&&!o.lying&&!o.baby).map(o=>o.pos);if(n.floor===engine.floor)people.push(engine.playerPos);
- const blocker=people.filter(p=>{const px=p.x-n.pos.x,pz=p.z-n.pos.z;return px*vx+pz*vz>-.1&&px*vx+pz*vz<1.15&&Math.abs(px*vz-pz*vx)<.68;}).sort((a,b)=>distance(a,n.pos)-distance(b,n.pos))[0];
- if(!blocker)return false;if(now<(n.yieldUntil||0))return false;
- if(n.passing&&now>n.passing.until){n.passing=null;n.yieldUntil=now+.45;return false;}
- if(!n.passing){const side=[-1,1].find(side=>engine.canStand(n.pos.x-vz*.68*side,n.pos.z+vx*.68*side,.25,n.floor));if(!side)return false;n.passing={side,blocker:{x:blocker.x,z:blocker.z},until:now+3};}
- // A short lateral step opens a safe tangent, without a backwards loop around
- // a fixed waypoint. Keep one passing side until this body is behind us.
- const px=n.pos.x-vz*amount*n.passing.side,pz=n.pos.z+vx*amount*n.passing.side;
- if(!engine.npcCanMoveTo(n,px,pz)){n.crowdBlocked=(n.crowdBlocked||0)+dt;return false;}
- n.pos.x=px;n.pos.z=pz;n.crowdBlocked=0;return true;
+ const dx=goal.x-n.pos.x,dz=goal.z-n.pos.z,dist=Math.hypot(dx,dz);
+ if(dist<.0001){n.passing=null;return false;}
+ const vx=dx/dist,vz=dz/dist,now=engine.mission.elapsed;
+ const moveToward=(x,z)=>{
+  const dx=x-n.pos.x,dz=z-n.pos.z,length=Math.hypot(dx,dz);
+  if(length<.0001)return false;
+  const fraction=Math.min(1,step/length),nx=n.pos.x+dx*fraction,nz=n.pos.z+dz*fraction;
+  if(!engine.npcCanMoveTo(n,nx,nz))return false;
+  n.pos.x=nx;n.pos.z=nz;
+  return true;
+ };
+ let pass=n.passing;
+ if(pass&&(pass.goalX!==goal.x||pass.goalZ!==goal.z||now>pass.until||distance(pass.body,pass.origin)>.9)){
+  n.passing=pass=null;
+ }
+ if(pass&&distance(n.pos,pass.points[pass.leg])<.045){
+  if(++pass.leg===pass.points.length)n.passing=pass=null;
+ }
+ if(pass)return moveToward(pass.points[pass.leg].x,pass.points[pass.leg].z);
+ if(moveToward(goal.x,goal.z))return true;
+ const people=(engine.crowdIndex?.nearby(n.pos,n.floor)||engine.npcs).filter(o=>o!==n&&o.floor===n.floor&&!o.hiddenDormant&&!o.dead&&!o.evacuated&&!o.lying&&!o.baby).map(o=>o.pos);
+ if(n.floor===engine.floor)people.push(engine.playerPos);
+ let blocker,nearest=Infinity;
+ for(const p of people){
+  const x=p.x-n.pos.x,z=p.z-n.pos.z,ahead=x*vx+z*vz,gap=Math.hypot(x,z);
+  if(ahead>=-.06&&ahead<1.15&&Math.abs(x*vz-z*vx)<.62&&gap<nearest){blocker=p;nearest=gap;}
+ }
+ if(!blocker)return false;
+ for(const side of [1,-1]){
+  const x=-vz*.73*side,z=vx*.73*side;
+  const shoulder={x:n.pos.x+x,z:n.pos.z+z};
+  const clear={x:blocker.x+x+vx*.69,z:blocker.z+z+vz*.69};
+  if(!engine.canStand(clear.x,clear.z,.22,n.floor,null,n)||!moveToward(shoulder.x,shoulder.z))continue;
+  n.passing={side,body:blocker,origin:{x:blocker.x,z:blocker.z},goalX:goal.x,goalZ:goal.z,points:[shoulder,clear],leg:0,until:now+2.8};
+  return true;
+ }
+ return false;
+}
+
+export function staffAvoidsPlayer(n){
+ return ['doctor','nurse','staff','security'].includes(n.role)&&!n.operationDoctor&&!n.rescueSurrendered&&!n.accompliceHeld&&!n.lying&&!n.dead;
+}
+
+export function stepAsideForPlayer(engine,n,dt,hurry){
+ if((!staffAvoidsPlayer(n)&&!hurry)||n.floor!==engine.floor||n.dead||n.lying||n.evacuating||n.reporting)return false;
+ const player=engine.playerPos,now=engine.mission.elapsed;
+ let aside=n.playerSidestep;
+ if(aside&&(distance(n.pos,aside)<.06||now>aside.until)){n.playerSidestep=null;return false;}
+ if(!aside){
+  if(!hurry&&((n.playerBumpUntil||0)<=now||distance(n.pos,player)>.67))return false;
+  const dx=n.pos.x-player.x,dz=n.pos.z-player.z,gap=Math.hypot(dx,dz);
+  if(gap<.001)return false;
+  const x=dx/gap,z=dz/gap;
+  for(const turn of [1.1,-1.1,.65,-.65,0]){
+   const goal={x:n.pos.x+(x*Math.cos(turn)-z*Math.sin(turn))*.74,z:n.pos.z+(z*Math.cos(turn)+x*Math.sin(turn))*.74};
+   if(engine.canStand(goal.x,goal.z,.22,n.floor,null,n)){aside=n.playerSidestep={...goal,until:now+1.1};break;}
+  }
+ }
+ if(!aside)return false;
+ const moved=crowdStep(engine,n,aside,(hurry?3.6:1.45)*dt,dt);
+ if(moved)n.playerBumpUntil=0;
+ return moved;
 }
 
 // A doorway is a narrow shared resource. A short lease lets one body clear

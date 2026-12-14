@@ -1,6 +1,7 @@
 import * as T from 'three';
 import {cofferedCeiling} from './coffered-ceiling.js';
 import {finishTexture} from './interior-surfaces.js';
+import {emitSurfaceColor} from './surface-emission.js';
 import {interiorArt,addCountryDecor} from './interior-decor.js';
 import {sign,mesh} from './assets.js';
 import {nativeSign} from './hospital-signs.js';
@@ -58,7 +59,6 @@ export function createInterior(base,mission){
   ceiling.metalness=0;
   ceiling.roughness=.83;
   ceiling.emissive.set('#ffffff');
-  ceiling.emissiveMap=ceiling.map;
   ceiling.emissiveIntensity=.09;
   // The finish keeps its gold diffuse and emissive response. Fixture glare
   // was a separate white specular lobe, strongest at corridor viewing angles.
@@ -66,6 +66,7 @@ export function createInterior(base,mission){
    shader.fragmentShader=shader.fragmentShader.replace('#include <lights_fragment_end>',
     '#include <lights_fragment_end>\nreflectedLight.directSpecular = vec3(0.0);');
   };
+  emitSurfaceColor(ceiling);
  }
  finishReflections(materials,mission.country.id);
  const art=interiorArt(materials,mission.country.id,maps,profile.grout);

@@ -2,7 +2,9 @@ import {Scene, Vector3} from 'three';
 const landingPosition = new Vector3();
 import {checkStartupContext,compileForStart,GraphicsStartupError} from './startup.js';
 
-// Phones warm the visible first frame. Other floors compile when first visited.
+// Phones warm a bounded set of visible materials under each light layout.
+// Indoor floors have a different light count from the entrance, even with the
+// same materials. Preparing that variant here avoids compiling it on arrival.
 export async function prepareGameplayGraphics(engine,task){
  const firstFrameOnly=engine.mobile||engine.compatibility;
  const warmup=new Scene(),visibility=engine.hospitals.map(h=>h.group.visible),target=engine.renderer.getRenderTarget(),seen=new Set();
@@ -10,10 +12,6 @@ export async function prepareGameplayGraphics(engine,task){
  engine.scene[firstFrameOnly?'traverseVisible':'traverse'](object=>{if(object.isMesh||object.isPoints||object.isLine||object.isSprite)warmup.add(object.clone(false));});
  try{
   if(engine.smoothing)engine.renderer.setRenderTarget(engine.smoothing.sceneTarget);
-  if(firstFrameOnly){
-   await compileForStart(engine.renderer,warmup,engine.camera,task,engine.scene);
-   return;
-  }
   for(let floor=0;floor<engine.hospitals.length;floor++){
    engine.hospitals.forEach((h,i)=>h.group.visible=i===floor);
    const lights=[];engine.scene.traverseVisible(o=>{if(o.isLight)lights.push(o.type+':'+!!o.castShadow);});const signature=lights.sort().join('|');
@@ -21,6 +19,8 @@ export async function prepareGameplayGraphics(engine,task){
    await task.stage('Preparing lights and floor changes',.90+seen.size*.01,'Keeping flashlight and lift controls responsive');
    await compileForStart(engine.renderer,warmup,engine.camera,task,engine.scene);
   }
+  const finishes=[engine.materials.floor?.map,engine.materials.ceiling?.map,engine.materials.floral?.map].filter(Boolean);
+  for(const texture of finishes){task.check();engine.renderer.initTexture?.(texture);}
  }catch(error){
   if(error instanceof GraphicsStartupError||task.signal.aborted)throw error;
   throw new GraphicsStartupError(error?.message||'The hospital could not prepare graphics.',{cause:error});
@@ -48,10 +48,11 @@ export function drawFirstGameplayFrame(engine){
 // the destination floor hidden and avoid warming its distant rooms.
 export function warmStairLanding(engine) {
   const trip = engine.stairTravel;
-  if (!trip || trip.age < .35 || !engine.renderer.initTexture) return;
+  if (!trip || !engine.renderer.initTexture) return;
   if (!trip.landingTextures) {
     const hospital = engine.hospitals[trip.destination];
     const door = engine.levels[trip.destination].stairDoor;
+    if(!door)return;
     const textures = new Set([
       engine.materials.floor.map, engine.materials.ceiling.map, engine.materials.wall.map,
     ].filter(Boolean));

@@ -1,3 +1,5 @@
+export const LIFT_SEAM_WIDTH = .014;
+
 // Slide the visible part into the jamb pocket. Nothing renders beyond the portal.
 // Visual width and physical bounds always describe the same exposed door surface.
 export function setLiftOpening(lift,amount){
@@ -6,7 +8,7 @@ export function setLiftOpening(lift,amount){
   const halfOpening=lift.halfOpening??1.24;
   const width=halfOpening*(1-lift.amount),x=lift.x+leaf.userData.side*(halfOpening-width/2);
   leaf.position.x=x;leaf.scale.x=width;leaf.visible=width>.0001;
-  if (leaf.userData.reveal) leaf.userData.reveal.value = .014 / Math.max(.014, width);
+  if (leaf.userData.reveal) leaf.userData.reveal.value = LIFT_SEAM_WIDTH / Math.max(LIFT_SEAM_WIDTH, width);
   const bounds=leaf.userData.bodyBounds;bounds.minX=x-width/2;bounds.maxX=x+width/2;
  }
 }

@@ -16,10 +16,22 @@ export class HospitalExtras{
     }
     for(const level of e.levels){
       const vending=level.floor===3?{x:.92,z:-19}:VENDING_LOCATION;const g=this.prop('Mystery Soda vending machine',level.floor,vending.x,0,vending.z);g.rotation.y=-Math.PI/2;
-      const b=new Batcher(g),shell=material('#213e50'),glass=material('#88b6c6',{metalness:.35,roughness:.25}),trim=material(c?.accent||'#729bac'),cans=['#88ada9','#a39abc','#d8b784','#638eaa'].map(color=>material(color));
-      b.box(shell,0,1.02,0,1.1,2,.7);b.box(glass,-.12,1.22,.365,.69,1.25,.025);
-      for(let row=0;row<4;row++){b.box(trim,-.12,.72+row*.29,.25,.70,.025,.30);for(let col=0;col<4;col++)b.cylinder(cans[col],-.38+col*.17,.82+row*.29,.39,.052,.18,.052);}
-      b.box(material('#101d27'),-.1,.34,.37,.70,.40,.04);b.box(trim,.42,1.15,.38,.15,.31,.04);b.finish();
+      const b=new Batcher(g),shell=material('#213e50'),trim=material(c?.accent||'#729bac'),cans=['#88ada9','#a39abc','#d8b784','#638eaa'].map(color=>material(color));
+      // The casing has a display recess. Opaque glass used to intersect the
+      // cans and shelves and expose different slivers of them as the camera moved.
+      b.box(shell,0,1.02,-.085,1.1,2,.53);
+      b.box(shell,-.5075,1.2175,.265,.085,1.245,.17);
+      b.box(shell,.3875,1.2175,.265,.325,1.245,.17);
+      b.box(shell,0,.3075,.265,1.1,.575,.17);
+      b.box(shell,0,1.93,.265,1.1,.18,.17);
+      for(let row=0;row<4;row++){
+        b.box(trim,-.12,.72+row*.29,.26,.67,.025,.16);
+        for(let col=0;col<4;col++)b.cylinder(cans[col],-.38+col*.17,.82+row*.29,.307,.052,.18,.052);
+      }
+      b.box(material('#101d27'),-.1,.34,.37,.70,.40,.038);b.box(trim,.42,1.15,.38,.15,.31,.04);b.finish();
+      const glass=mesh('plane',material('#88b6c6',{roughness:.32,metalness:.08,transparent:true,opacity:.19,depthWrite:false}),[.69,1.245,1],[-.12,1.2175,.353],g);
+      glass.name='Mystery Soda display glazing';
+      glass.castShadow=false;
       const label=sign('MYSTERY SODA','5 COINS · 40% SLOW / 60% FAST',.98,.25,{background:'#19303c',color:'#e2e9dd'});label.position.set(0,1.87,.37);g.add(label);
       const collider=level.floor===3?{...vendingBounds(),minX:vending.x-.37,maxX:vending.x+.37,minZ:vending.z-.57,maxZ:vending.z+.57}:vendingBounds();e.hospitals[level.floor].colliders.push(collider);this.colliders.push({floor:level.floor,collider});
       const bottle=new THREE.Group();bottle.name='Dispensed Mystery Soda bottle';bottle.visible=false;bottle.position.set(-.1,1.45,.43);g.add(bottle);const bottleGeometry=new THREE.LatheGeometry([[0,-.12],[.05,-.12],[.055,-.10],[.055,.10],[.027,.14],[.027,.20],[0,.20]].map(([x,y])=>new THREE.Vector2(x,y)),12);const colors=[];for(let v=0;v<bottleGeometry.attributes.position.count;v++){const y=bottleGeometry.attributes.position.getY(v),color=new THREE.Color(y>.17?'#353a56':Math.abs(y)<.07?'#d8e4d9':'#89b7b1');colors.push(color.r,color.g,color.b);}bottleGeometry.setAttribute('color',new THREE.Float32BufferAttribute(colors,3));bottle.add(new THREE.Mesh(bottleGeometry,material('#ffffff',{vertexColors:true,roughness:.28})));

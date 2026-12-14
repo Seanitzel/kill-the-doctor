@@ -1,3 +1,5 @@
+import {emitSurfaceColor} from './surface-emission.js';
+
 import {PREMIUM_OUTFITS} from './loadout.js';
 import {PhysicalPose} from './physical-pose.js';
 import {SmokingPose} from './smoking-pose.js';
@@ -97,7 +99,7 @@ export function sign(text, subtitle, width = 2.6, height = .65, options = {}) {
   if(options.native){ctx.save?.();ctx.direction=options.rtl?'rtl':'ltr';ctx.textAlign=options.rtl?'right':options.center?'center':'left';ctx.font=`500 ${options.nativeFontSize||59}px Arial`;ctx.fillText(options.native,options.rtl?975:options.center?512:48,logicalHeight*(options.nativeBelowSubtitle?.86:.57),925);ctx.restore?.();}
   if(subtitle){ctx.font=`400 ${options.subFontSize||(options.native?27:38)}px Arial`;ctx.fillStyle='#afd1e5';ctx.fillText(subtitle,options.center?512:50,logicalHeight*(options.nativeBelowSubtitle?.57:options.native?.86:.73),920);}
   const t = new THREE.CanvasTexture(canvas); t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 4;
-  const mat = new THREE.MeshStandardMaterial({ map: t, roughness: .6, emissiveMap: t, emissive: '#ffffff', emissiveIntensity: .12, side: THREE.FrontSide });
+  const mat = emitSurfaceColor(new THREE.MeshStandardMaterial({map:t,roughness:.6,emissive:'#ffffff',emissiveIntensity:.12,side:THREE.FrontSide}));
   const panel=new THREE.Mesh(new THREE.PlaneGeometry(width, height), mat);panel.userData.signText={text,subtitle,width,height,options};return panel;
 }
 export function bed(b,m,x,z,rot=0,patient=false) {
@@ -319,12 +321,18 @@ export function makePlayer(assets, gender, person = null, role = 'civilian') {
       else if(/mouthSmile/i.test(name))o.morphTargetInfluences[index]=smile;
     }});
     // Keep the safe idle/walk arms when a nearby wall or door leaves no room to gesture.
-    if(restricted&&!['guard','guard-aim','guard-restrain','scratch','restrained','surrender','dizzy'].includes(activity)&&!(activity==='eat'&&seated)){expressions();return;}
+    if(restricted&&!['guard','guard-aim','guard-restrain','scratch','restrained','surrender','dizzy','office-fold'].includes(activity)&&!(activity==='eat'&&seated)){expressions();return;}
     if(b.Spine) b.Spine.rotation.x += activity==='examine' ? .15 : activity==='labor' ? Math.sin(time*2.6)*.05 : 0;
     if(reaction>0) {
       orient('RightArm','RightForeArm',[.15,-.2,.6]); orient('RightForeArm','RightHand',[.1,.5,.3]);
       orient('LeftArm','LeftForeArm',[-.12,-.25,.5]); orient('LeftForeArm','LeftHand',[-.1,.3,.4]);
       if(b.Head) b.Head.rotation.x -= .10;
+    } else if(activity==='office-fold') {
+      orient('RightArm','RightForeArm',[.22,-.72,.26]);
+      orient('RightForeArm','RightHand',[-.74,.26,.32]);
+      orient('LeftArm','LeftForeArm',[-.22,-.72,.31]);
+      orient('LeftForeArm','LeftHand',[.74,.4,.28]);
+      brow=.18;
     } else if(['worried','panic','tremble','scream'].includes(activity)) {
       const panic=activity==='panic'||activity==='scream',tremble=Math.sin(time*(panic?19:13))*(panic?.045:.012);
       orient('RightArm','RightForeArm',[.12,-.35,.25]);orient('RightForeArm','RightHand',[-.05,.22+tremble,.32]);

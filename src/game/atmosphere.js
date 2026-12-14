@@ -141,7 +141,7 @@ export class HospitalLife {
   }
   privacyWitness(room){if(room&&this.engine.covert?.advanced?.room?.id===room.id&&this.engine.covert.advanced.floor===room?.floor)return null;
     if(this.engine.systems?.evacuating||this.engine.mission.state==='escape'||!room||room.kind==='emergency'||(!CLINICAL_KINDS.includes(room.kind)&&!['office','lab'].includes(room.kind)))return null;
-    const e=this.engine;if(e.covert?.office?.id===room.id&&e.covert.officeFloor===e.floor&&!e.covert.documentTaken)return null;if(e.objectives?.china?.office.id===room.id||e.objectives?.keyOffices?.entries.some(a=>a.room.id===room.id))return null;if(this.targetCase?.room.id===room.id&&this.targetCase.appointment.completed)return null;
+    const e=this.engine;if(e.covert?.office?.id===room.id&&e.covert.officeFloor===e.floor&&!e.covert.documentTaken)return null;if(e.objectives?.china?.office.id===room.id||e.objectives?.keyOffices?.entries.some(a=>a.room.id===room.id))return null;if(e.targetOffice?.manages(room,e.floor)||this.targetCase?.room.id===room.id&&this.targetCase.appointment.completed)return null;
     return e.npcs.filter(n=>n.floor===e.floor&&e.levels[n.floor].cells.get(`${Math.round(n.pos.x/3+11)},${Math.round(n.pos.z/3+11)}`)?.room===room.id&&!n.dead&&!n.evacuated&&!n.reporting&&['doctor','nurse'].includes(n.role)).sort((a,b)=>(a.id==='target'?0:a.role==='nurse'?1:2)-(b.id==='target'?0:b.role==='nurse'?1:2)||dist(e.playerPos,a.pos)-dist(e.playerPos,b.pos))[0]||null;
   }
   privacyResponse(actor,action){
@@ -169,6 +169,7 @@ export class HospitalLife {
     this.privacy.release(`${item.room.floor}:${item.room.id}`);
     this.queue=this.queue.filter(line=>line.actor!==item.patient&&line.actor!==item.doctor);
     const goal={x:0,z:18};e.systems.stand(item.patient,goal);item.patient.appointmentDeparture={goal};item.patient.speed=1.6;item.patient.contamination=0;e.systems.route(item.patient,goal);
+    e.targetOffice?.invite(item.doctor,item.room,true);
     e.notify('Appointment complete · the patient is leaving. The doctor is available.','clue');
   }
   prepareNPC(n){
@@ -252,6 +253,8 @@ export class HospitalLife {
     const cell=e.levels[e.floor].cells.get(`${Math.round(e.playerPos.x/3+11)},${Math.round(e.playerPos.z/3+11)}`),room=e.levels[e.floor].rooms.find(r=>r.id===cell?.room);
     const roomKey=room?.id||`hall-${e.floor}`;
     if(!emergency)this.updateAppointment(room);
+    e.targetOffice?.update(dt);
+    if(e.mission.result)return;
     this.lastRoom=roomKey;
     if(!emergency)this.reactToEntry(privacyRoomAt(e.levels[e.floor],e.playerPos));
     for(const n of e.npcs) {

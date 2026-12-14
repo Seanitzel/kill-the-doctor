@@ -83,15 +83,46 @@ const FACADES={
  romania:{stone:'#d9d6ce',frame:'#eee9dd',glass:'#46586b',metal:'#303c50'},
  england:{stone:'#bdb6aa',frame:'#767f85',glass:'#38545c',metal:'#564c40'},
 };
+
+const WINDOW_HALO_RADIUS = .28;
+function windowHaloMaterial(){
+ return new T.ShaderMaterial({
+  transparent:true,depthWrite:false,blending:T.AdditiveBlending,toneMapped:false,
+  uniforms:{radius:{value:WINDOW_HALO_RADIUS}},
+  vertexShader:`
+   varying vec2 windowUv;
+   varying vec2 windowSize;
+   void main(){
+    windowUv=uv;
+    windowSize=vec2(length(instanceMatrix[0].xyz),length(instanceMatrix[1].xyz));
+    gl_Position=projectionMatrix*modelViewMatrix*instanceMatrix*vec4(position,1.0);
+   }`,
+  fragmentShader:`
+   uniform float radius;
+   varying vec2 windowUv;
+   varying vec2 windowSize;
+   void main(){
+    vec2 fromCenter=abs(windowUv-.5);
+    vec2 outside=max((fromCenter-.5)*windowSize+radius,vec2(0.0));
+    float halo=1.0-smoothstep(0.0,radius,length(outside));
+    float core=1.0-smoothstep(.05,.53,length(fromCenter));
+    gl_FragColor=vec4(.78,.87,1.0,halo*(.075+.10*core));
+    #include <colorspace_fragment>
+   }`,
+ });
+}
+
 function addReferenceFacade(group,batch,site,left,right,z,floors){
  const colours=FACADES[site?.id];if(!colours)return false;
  const [stone,frame,glass,metal]=Object.values(colours).map(colour=>material(colour));
  glass.roughness=.24;glass.metalness=.18;
  const china = site.id === 'china';
  const warm = china
-   ? material('#edf4ff', {emissive:'#f4f8ff', emissiveIntensity:.65, roughness:.4, transparent:true, opacity:.30, depthWrite:false})
+   ? material('#edf4ff', {emissive:'#f4f8ff', emissiveIntensity:.83, roughness:.4, transparent:true, opacity:.375, depthWrite:false})
    : material('#a38654', {emissive:'#f4bb65', emissiveIntensity:.4});
  warm.name = 'Illuminated facade window';
+ const glow=china?windowHaloMaterial():null;
+ const glowBatch=glow?new Batcher(group):null;
  const trimLight=material('#f7e6bb',{emissive:'#ffd98e',emissiveIntensity:.35});
  const roof=floors*3.6,center=(left+right)/2,width=right-left,entry=1.5;
  const face=(m,x,y,w,h,depth=.15,offset=0)=>batch.box(m,x,y,z+offset+depth/2,w,h,depth);
@@ -104,7 +135,10 @@ function addReferenceFacade(group,batch,site,left,right,z,floors){
      face(metal,pane,y,.07,h,.13,.23);
      if(litEvery&&i<count&&i%litEvery===0){
        // Blend the white pane once so the recessed glazing remains visible.
-       if(china)batch.add('plane',warm,pane+step/2,y,z+.299,step-.105,h-.10,1);
+       if(china){
+         batch.add('plane',warm,pane+step/2,y,z+.299,step-.105,h-.10,1);
+         glowBatch.add('plane',glow,pane+step/2,y,z+.301,step-.105+2*WINDOW_HALO_RADIUS,h-.10+2*WINDOW_HALO_RADIUS,1);
+       }
        else face(warm,pane+step/2,y,step-.105,h-.10,.025,.274);
      }
    }
@@ -195,6 +229,12 @@ function addReferenceFacade(group,batch,site,left,right,z,floors){
    for(const x of [entry-5,entry,entry+5])face(trimLight,x,3.39,.72,.035,2.1,.3);
    break;
   }
+ }
+ for(const mesh of glowBatch?.finish()||[]){
+   mesh.name='Chinese facade window glow';
+   mesh.castShadow=false;
+   mesh.receiveShadow=false;
+   mesh.renderOrder=1;
  }
  group.userData.facadeCountry=site.id;
  return true;

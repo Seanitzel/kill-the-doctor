@@ -8,6 +8,7 @@ import {culturalAttire} from './cultural-attire.js';
 import {storyVoiceMode} from './story-voice-policy.js';
 import {CrowdIndex} from './crowd-index.js';
 import {createInterior,localizeSigns} from './hospital-interiors.js';
+import {DEFAULT_HOSPITAL} from './international.js';
 import {mixingYaw} from './office-mixing.js';
 import {MobileSmoothing} from './mobile-smoothing.js';
 import {renderPixelRatio} from './render-quality.js';
@@ -66,7 +67,7 @@ import {HospitalIncidents} from './incidents.js';
 import { advanceSprint } from './movement.js';
 import {disposeObjectResources,hiddenFloorResources,releaseHiddenFloorGraphics} from './resources.js';
 import {drawFirstGameplayFrame,prepareGameplayGraphics,warmStairLanding} from './gameplay-graphics.js';
-import {checkStartupContext,GraphicsStartupError,StartTask,canceledStart} from './startup.js';
+import {checkStartupContext,GraphicsStartupError,StartTask,canceledStart,yieldToBrowser} from './startup.js';
 const UP = new THREE.Vector3(0, 1, 0), DOWN=new THREE.Vector3(0,-1,0);
 const clamp = THREE.MathUtils.clamp;
 const distance = (a, b) => Math.hypot(a.x - b.x, a.z - b.z);
@@ -105,6 +106,7 @@ export class GameEngine {
     container.appendChild(this.renderer.domElement);
     this.materials = hospitalMaterials();for(const m of Object.values(this.materials))if(m.map)m.map.anisotropy=Math.min(8,(this.renderer.capabilities?.getMaxAnisotropy?.()||1)); this.levels = [makeLayout(0)];
     const menuHospital=this.buildFloor(this.levels[0]);this.hospitals.push(menuHospital);this.scene.add(menuHospital.group);
+    this.siteSignature='menu:default';this.menuCountry=DEFAULT_HOSPITAL;
     this.navLayouts=this.levels.map((layout,floor)=>makeNavigation(layout,this.hospitals[floor].colliders));
     this.ambient = new THREE.HemisphereLight('#dbe9f4', '#3e5264', 1.15); this.scene.add(this.ambient);
     this.localLights = Array.from({ length: this.mobile ? 3 : 6 }, () => { const light = new THREE.PointLight('#cfeaff', 10, 11, 1.5); this.scene.add(light); return light; });
@@ -292,22 +294,49 @@ export class GameEngine {
     for(const floor of this.countryBatches(country))await task.stage('Preparing hospital floors',.39+floor*.015,`${FLOORS[floor]} · ${country.name}`);
     if(this.interiorStyle?.loadArt)await task.wait(this.interiorStyle.loadArt(task.signal),{timeout:18000,message:'Hospital artwork could not load. Please retry.'});
   }
-  *countryBatches(country){
-    if(this.audio&&country){this.audio.countryId=country.id;this.audio.voicePlayMode=storyVoiceMode(this.mission);}const level=this.mission?.round||1,expanded=level>=6,signature=`${country?.id}:${this.mission?.playMode||'freestyle'}:${missionFloorIds(level).length}:${expanded}:${!!this.mission?.terror}:${this.mission?.mode||''}:${this.mission?.type}`;if(!country||this.siteId===country.id&&this.siteSignature===signature)return;
+  async showMenuHospital(country=DEFAULT_HOSPITAL){
+    this.menuCountry=country;
+    await yieldToBrowser();
+    if(this.startPromise)await this.startPromise.catch(()=>{});
+    if(this.disposed||this.mission||this.presentationOnly||country!==this.menuCountry)return;
+    if(this.siteSignature!==`menu:${country.id}`){
+      for(const _ of this.countryBatches(country,{preview:true})){}
+    }
+    // Each interior owns its request. Rebuilding the floor cancels obsolete art loads.
+    await this.interiorStyle?.loadArt?.();
+  }
+  *countryBatches(country,{preview=false}={}){
+    if(!country)return;
+    const mission=preview?{country,playMode:'story'}:this.mission;
+    if(this.audio&&!preview){this.audio.countryId=country.id;this.audio.voicePlayMode=storyVoiceMode(mission);}
+    const level=(preview?country.index+1:mission?.round)||1,expanded=level>=6;
+    const floors=preview?[0]:missionFloorIds(level);
+    const signature=preview?`menu:${country.id}`:`${country.id}:${mission?.playMode||'freestyle'}:${floors.length}:${expanded}:${!!mission?.terror}:${mission?.mode||''}:${mission?.type}`;
+    if(this.siteSignature===signature)return;
     this.floorRelease = null;
     this.steadyLighting?.dispose();this.steadyLighting=null;for(const hospital of this.hospitals)disposeHospital(hospital,this.materials);
-    this.interiorStyle?.dispose();this.defaultMaterials??=this.materials;this.materials=this.defaultMaterials;this.interiorStyle=null;this.hospitals=[];this.siteId=null;this.siteSignature=null;this.levels=missionFloorIds(level).map(i=>makeLayout(i,country.index,expanded,this.mission?.type==='rescue',hospitalHasLift(country)));for(const l of this.levels){l.publicFloors=publicFloorIds(level);l.stairFloors=l.hasLift?l.publicFloors:[3,...l.publicFloors];}
+    this.interiorStyle?.dispose();this.defaultMaterials??=this.materials;this.materials=this.defaultMaterials;this.interiorStyle=null;this.hospitals=[];this.siteId=null;this.siteSignature=null;
+    this.levels=floors.map(i=>makeLayout(i,country.index,expanded,mission?.type==='rescue',hospitalHasLift(country)));
+    if(!preview||!country.default)for(const l of this.levels){l.publicFloors=publicFloorIds(level);l.stairFloors=l.hasLift?l.publicFloors:[3,...l.publicFloors];}
     this.defaultMaterialColors??=Object.fromEntries(Object.entries(this.defaultMaterials).filter(([,m])=>m?.color).map(([key,m])=>[key,m.color.clone()]));for(const [key,colour]of Object.entries(this.defaultMaterialColors))this.defaultMaterials[key].color.copy(colour);
     const palette=country.id==='china'?{accent:'#3a6985',wall:'#e6e4df'}:{accent:country.accent,wall:'#d6e0e5'};
     if(!country.default){this.materials.stripe.color.set(palette.accent);this.materials.blue.color.set(palette.accent).multiplyScalar(.72);this.materials.trim.color.set(palette.accent).multiplyScalar(.39);this.materials.wall.color.set(palette.wall).lerp(new THREE.Color(palette.accent),.045+(country.index%4)*.012);}
-    this.interiorStyle=createInterior(this.materials,this.mission);if(this.interiorStyle)this.materials=this.interiorStyle.materials;
-    for(const layout of this.levels){const h=buildHospital(layout,this.materials,country,this.interiorStyle?.profile,{infiltration:!!this.mission?.china,story:this.mission?.playMode==='story'&&!this.mission.terror&&this.mission.mode!=='terror'});this.hospitals.push(h);this.scene.add(h.group);yield layout.floor;}
+    const defaultPreview=preview&&country.default;
+    this.interiorStyle=defaultPreview?null:createInterior(this.materials,mission);if(this.interiorStyle)this.materials=this.interiorStyle.materials;
+    for(const layout of this.levels){
+      const h=defaultPreview?this.buildFloor(layout):buildHospital(layout,this.materials,country,this.interiorStyle?.profile,{infiltration:!!mission?.china,story:mission?.playMode==='story'&&!mission.terror&&mission.mode!=='terror'});
+      this.hospitals.push(h);this.scene.add(h.group);yield layout.floor;
+    }
     // The four motion-lit country hospitals use the original player-local
     // light pool. The default hospital keeps its current fixed rendering.
-    this.steadyLighting=new SteadyLighting(this,{fixed:country.default||!motionLighting(this.mission)});
-    for(const h of this.hospitals)this.steadyLighting.install(h.group);
-    this.steadyLighting.install(this.player?.root);
-    this.navLayouts=this.levels.map((l,i)=>makeNavigation(l,this.hospitals[i].colliders));this.siteId=country.id;this.siteExpanded=expanded;this.siteSignature=signature;this.cameraObstacleCache=null;this.renderer.renderLists.dispose();
+    if(!defaultPreview){
+      this.steadyLighting=new SteadyLighting(this,{fixed:country.default||!motionLighting(mission)});
+      for(const h of this.hospitals)this.steadyLighting.install(h.group);
+      if(!preview)this.steadyLighting.install(this.player?.root);
+    }
+    this.navLayouts=preview?[]:this.levels.map((l,i)=>makeNavigation(l,this.hospitals[i].colliders));
+    if(preview)this.floor=0;
+    this.siteId=country.id;this.siteExpanded=expanded;this.siteSignature=signature;this.cameraObstacleCache=null;this.renderer.renderLists.dispose();
   }
   prepareCountry(country){for(const _ of this.countryBatches(country)){} }
 
@@ -976,7 +1005,7 @@ export class GameEngine {
     const officeLightsOff = this.floor === 0 && privateOffice?.case.lightsOff;
     const steady = this.steadyLighting?.fixed && !dark && !officeLightsOff;
     this.steadyLighting?.update(steady, this.floor, this.life?.flicker?.fixture, flicker);
-    const country = this.mission?.country?.id;
+    const country = (this.mission?.country||this.menuCountry)?.id;
     this.ambient.intensity = dark ? .14 : ['america','england'].includes(country) ? 1.35 : country==='romania' ? 1.08 : .95; this.ambient.color.set(dark ? '#50647e' : '#d3e3f0'); this.rim.intensity = dark ? .3 : 2.5;
     this.materials.light.emissiveIntensity = dark ? .015 : 1.6;
     const lightAnchor = this.mission ? this.playerPos : this.camera.position;

@@ -84,4 +84,4 @@ See [MOBILE.md](MOBILE.md) for APKs, iOS Simulator apps, release bundles/archive
 
 `window.__ktd` is a mutable testing bridge available only in development/native-test builds. Production packages omit it. `sources/` in the parent project is synced read-only reference material.
 
-Story exploration access is currently enabled at the owner’s request until they ask to restore locks (`STORY_EXPLORATION_UNLOCKED` in `src/game/international.js`). It permits selecting all Story destinations without adding completion records or granting Freeplay access.
+Local development and native test builds allow creator access to all Story hospitals. Public builds use progression locks. Run `VITE_KTD_PLAYER_MODE=1 npm run dev` to check player progression locally.

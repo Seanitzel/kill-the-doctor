@@ -4,7 +4,7 @@ async function boot(page,country){await page.addInitScript(country=>localStorage
 test('iPhone Romania loads beige marble with faint square joints and releases artwork across country changes',async({page},testInfo)=>{
  test.setTimeout(180000);const errors=[];page.on('pageerror',e=>errors.push(e.message));await boot(page,'romania');
  const finish=await page.evaluate(()=>{
-  const floor=window.__ktd.engine.materials.floor.map.image;
+  const material=window.__ktd.engine.materials.floor, floor=material.map.image;
   const {data}=floor.getContext('2d').getImageData(0,0,512,512);
   let beige=0;
   for(let i=0;i<data.length;i+=4){
@@ -20,8 +20,10 @@ test('iPhone Romania loads beige marble with faint square joints and releases ar
    for(let i=4;i<508;i++)sum+=contrast(i);
    return sum/504;
   });
-  return {beigeRatio:beige/(512*512),joints};
+  return {beigeRatio:beige/(512*512),joints,albedo:material.color.toArray(),roughness:material.roughness};
  });
+ expect(finish.albedo).toEqual([.52,.52,.52]);
+ expect(finish.roughness).toBe(.32);
  expect(finish.beigeRatio).toBeGreaterThan(.98);
  for(const joint of finish.joints){
   expect(joint).toBeGreaterThan(3);

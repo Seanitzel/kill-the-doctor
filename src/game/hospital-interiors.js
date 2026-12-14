@@ -53,6 +53,7 @@ export function createInterior(base,mission){
  if(profile.plainCeiling){materials.ceiling.map=null;materials.ceiling.color.set(profile.plainCeiling);}
  else if(profile.ceiling||profile.ceilingColor){const ceiling=profile.ceiling==='coffered'?cofferedCeiling():finishTexture(profile,true);maps.push(ceiling);materials.ceiling.map=ceiling;materials.ceiling.color.set('#ffffff');}
  if(mission.country.id==='romania'){
+  materials.floor.color.multiplyScalar(.52);
   const ceiling=materials.ceiling;
   ceiling.metalness=0;
   ceiling.roughness=.83;

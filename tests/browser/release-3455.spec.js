@@ -62,7 +62,11 @@ test('phone exterior prompts and the collapsible Disguise & Evidence checklist c
     });
     return lit;
   });
-  expect(windows).toEqual([{color:'f4f8ff', transparent:true, opacity:.30, depthWrite:false}]);
+  expect(windows).toEqual([{color:'f4f8ff', transparent:true, opacity:.375, depthWrite:false}]);
+  expect(await page.evaluate(() => {
+    const glow=window.__ktd.engine.hospitals[0].group.getObjectByName('Chinese facade window glow');
+    return glow?.material.transparent&&glow.count>0&&!glow.castShadow;
+  })).toBe(true);
   await info.attach('phone-hud', {body:await page.screenshot(), contentType:'image/png'});
 });
 

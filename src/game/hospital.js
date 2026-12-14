@@ -226,7 +226,7 @@ export function buildHospital(layout, m, site=null, interior=null, {story=!!inte
         if(w.stairwell&&z===world(1,5).z){z+=shift/2;length+=shift;}
         else if(w.exterior&&z===world(0,6).z){z+=shift/2;length-=shift;}
       }
-      wallSection(w.x,z,w.axis,length,!w.stairwell&&wallHasWindow(w),!w.stairwell&&(!!interior?.glassHalls&&hall||!!interior?.glassEnds&&farHallGlass(layout,w)),walls);
+      wallSection(w.x,z,w.axis,length,wallHasWindow(w),!w.stairwell&&(!!interior?.glassHalls&&hall||!!interior?.glassEnds&&farHallGlass(layout,w)),walls);
       if(w.stairwell)stairColliders.push(...colliders.slice(firstCollider));
       continue;
     }

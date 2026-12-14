@@ -119,7 +119,9 @@ export function addCountryDecor(group,batch,m,layout,profile,{colliders=[],stair
   }
 
   for (const face of faces) {
-    if (!onLanding(face.wall)) placeRelief(face,floralWallBand(face.wall),group,batch);
+    if(onLanding(face.wall))continue;
+    const inStairwall=face.wall.stairwell&&stairwell;
+    placeRelief(face,floralWallBand(face.wall),inStairwall?stairwell:group,inStairwall?stairBatch:batch);
   }
   // The shifted landing wall is solid, even when its grid coordinate would
   // normally receive an office window. Keep the complete relief attached to

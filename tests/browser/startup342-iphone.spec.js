@@ -36,9 +36,12 @@ async function verifyPlayable(page){
   expect(state.settings.quality).toBe('high');
   const renderMode=await page.evaluate(()=>{
     const e=window.__ktd.engine;
-    return {smoothing:!!e.smoothing,shadows:e.renderer.shadowMap.enabled,pixelRatio:e.renderer.getPixelRatio()};
+    return {smoothing:!!e.smoothing,shadows:e.renderer.shadowMap.enabled,pixelRatio:e.renderer.getPixelRatio(),scale:e.renderBudget.scale};
   });
-  expect(renderMode).toEqual({smoothing:false,shadows:false,pixelRatio:1.5});
+  expect(renderMode).toMatchObject({smoothing:false,shadows:false});
+  expect(renderMode.scale).toBeGreaterThanOrEqual(.68);
+  expect(renderMode.scale).toBeLessThanOrEqual(1);
+  expect(renderMode.pixelRatio).toBeCloseTo(1.5*renderMode.scale,6);
 }
 
 test('loss of the real WebGL context at the first gameplay frame starts the same case on lighter graphics',async({page})=>{

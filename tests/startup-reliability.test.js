@@ -16,3 +16,13 @@ test('a completion that clears the mission ends its frame before touching retire
 test('loading and paused menus retain normal keyboard focus navigation',()=>{const oldWindow=globalThis.window,oldDocument=globalThis.document,target={addEventListener(){}};globalThis.window=target;globalThis.document=target;try{const e=Object.create(GameEngine.prototype);Object.assign(e,{renderer:{domElement:target},keys:new Set(),mission:{},paused:true,hooks:{}});e.bindEvents();for(const state of [{paused:true,starting:false},{paused:false,starting:true},{paused:false,starting:false,presentationOnly:true}]){Object.assign(e,{presentationOnly:false},state);let prevented=false;e.handlers.keydown({code:'Tab',target:{tagName:'BUTTON',closest:()=>null},preventDefault(){prevented=true;}});assert.equal(prevented,false);assert.equal(e.keys.size,0);}}finally{globalThis.window=oldWindow;globalThis.document=oldDocument;}});
 
 test('retiring and restarting China disposes mission props before releasing their navigation services',async()=>{const old=globalThis.document;globalThis.document=documentStub();let e;try{let save;({e,save}=simulation());save.completedCountryIds=['france','nigeria'];const mission=new Mission(save,514);assert.ok(mission.china);await e.start(mission);assert.ok(e.objectives.china);e.stop();assert.equal(e.objectives,null);assert.equal(e.systems,null);assert.equal(e.mission,null);assert.equal(e.npcs.length,0);e.stop();assert.equal(await e.start(new Mission(save,515)),true);assert.ok(e.objectives.china);assert.ok(e.levels[2].doors.filter(d=>d.keyId==='china-office').every(d=>!d.locked));}finally{if(e)cleanup(e);globalThis.document=old;}});
+
+test('optional shader warming gives way to the actual first render when a program stays pending',async()=>{
+  const task=new StartTask(()=>{},500);
+  const pending={isReady:()=>false};
+  const renderer={compile:()=>new Set(),info:{programs:[pending]},getContext:()=>({isContextLost:()=>false})};
+  try{
+    await compileForStart(renderer,{},{},task,undefined,{optionalWait:0});
+    assert.equal(task.signal.aborted,false);
+  }finally{task.dispose();}
+});

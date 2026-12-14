@@ -1,30 +1,33 @@
-import {Scene, Vector3} from 'three';
-const landingPosition = new Vector3();
+import {Frustum, Matrix4, Scene, Vector3} from 'three';
 import {checkStartupContext,compileForStart,GraphicsStartupError} from './startup.js';
 
-// Phones warm a bounded set of visible materials under each light layout.
-// Indoor floors have a different light count from the entrance, even with the
-// same materials. Preparing that variant here avoids compiling it on arrival.
+const landingPosition = new Vector3();
+
+// Warm only objects the entrance camera can draw. The first actual render
+// still validates the context, including on drivers with a slow shader queue.
 export async function prepareGameplayGraphics(engine,task){
- const firstFrameOnly=engine.mobile||engine.compatibility;
- const warmup=new Scene(),visibility=engine.hospitals.map(h=>h.group.visible),target=engine.renderer.getRenderTarget(),seen=new Set();
+ if(engine.compatibility)return;
+ const warmup=new Scene(),target=engine.renderer.getRenderTarget();
  engine.scene.updateMatrixWorld(true);
- engine.scene[firstFrameOnly?'traverseVisible':'traverse'](object=>{if(object.isMesh||object.isPoints||object.isLine||object.isSprite)warmup.add(object.clone(false));});
+ engine.camera.updateMatrixWorld(true);
+ const projection=new Matrix4().multiplyMatrices(engine.camera.projectionMatrix,engine.camera.matrixWorldInverse);
+ const view=new Frustum().setFromProjectionMatrix(projection);
+ engine.scene.traverseVisible(object=>{
+  const renderable=object.isMesh||object.isPoints||object.isLine||object.isSprite;
+  if(!renderable||!object.layers.test(engine.camera.layers))return;
+  if(object.frustumCulled&&!(object.isSprite?view.intersectsSprite(object):view.intersectsObject(object)))return;
+  warmup.add(object.clone(false));
+ });
  try{
   if(engine.smoothing)engine.renderer.setRenderTarget(engine.smoothing.sceneTarget);
-  for(let floor=0;floor<engine.hospitals.length;floor++){
-   engine.hospitals.forEach((h,i)=>h.group.visible=i===floor);
-   const lights=[];engine.scene.traverseVisible(o=>{if(o.isLight)lights.push(o.type+':'+!!o.castShadow);});const signature=lights.sort().join('|');
-   if(seen.has(signature))continue;seen.add(signature);
-   await task.stage('Preparing lights and floor changes',.90+seen.size*.01,'Keeping flashlight and lift controls responsive');
-   await compileForStart(engine.renderer,warmup,engine.camera,task,engine.scene);
-  }
-  const finishes=[engine.materials.floor?.map,engine.materials.ceiling?.map,engine.materials.floral?.map].filter(Boolean);
-  for(const texture of finishes){task.check();engine.renderer.initTexture?.(texture);}
+  await compileForStart(engine.renderer,warmup,engine.camera,task,engine.scene,{optionalWait:650});
  }catch(error){
   if(error instanceof GraphicsStartupError||task.signal.aborted)throw error;
   throw new GraphicsStartupError(error?.message||'The hospital could not prepare graphics.',{cause:error});
- }finally{engine.hospitals.forEach((h,i)=>h.group.visible=visibility[i]);engine.renderer.setRenderTarget(target);warmup.clear();}
+ }finally{
+  engine.renderer.setRenderTarget(target);
+  warmup.clear();
+ }
 }
 
 export function drawFirstGameplayFrame(engine){

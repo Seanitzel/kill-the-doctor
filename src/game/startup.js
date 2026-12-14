@@ -51,7 +51,7 @@ export class StartTask{
 // Three r180's compileAsync polls forever and cannot be canceled. Use its same
 // readiness check with our own bounded, abortable poll. Keep the adapter here
 // because currentProgram is renderer-internal and must be checked on upgrades.
-export async function compileForStart(renderer,scene,camera,task,targetScene=scene){
+export async function compileForStart(renderer,scene,camera,task,targetScene=scene,{optionalWait}={}){
   task.check();checkStartupContext(renderer);const materials=renderer.compile(scene,camera,targetScene),programs=new Set(renderer.info?.programs||[]),started=performance.now();
   // Shared materials may have earlier instanced, skinned and ordinary variants.
   while(materials.size||programs.size){
@@ -59,6 +59,11 @@ export async function compileForStart(renderer,scene,camera,task,targetScene=sce
     checkStartupContext(renderer);
     for(const material of materials){const program=renderer.properties.get(material).currentProgram;if(!program||program.isReady())materials.delete(material);}
     for(const program of programs)if(!program.isReady||program.isReady())programs.delete(program);
-    if(materials.size||programs.size){if(performance.now()-started>15000)throw new GraphicsStartupError('Graphics preparation took too long.');await yieldToBrowser(task.signal);}
+    if(materials.size||programs.size){
+      const elapsed=performance.now()-started;
+      if(optionalWait!==undefined&&elapsed>=optionalWait)return;
+      if(elapsed>15000)throw new GraphicsStartupError('Graphics preparation took too long.');
+      await yieldToBrowser(task.signal);
+    }
   }
 }

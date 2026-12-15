@@ -196,7 +196,7 @@ export class SteadyLighting {
   root?.traverse(object => {
    if (!object.isMesh) return;
    for (const material of Array.isArray(object.material) ? object.material : [object.material]) {
-    if (!material?.isMeshStandardMaterial || this.entries.has(material)) continue;
+    if (!material?.isMeshStandardMaterial || material.userData.sharedSkinExposure || this.entries.has(material)) continue;
     const softShadows = this.shadowSurfaces.has(material);
     if (!this.fixed && !softShadows) continue;
     const blendPoints = this.blendedSurfaces.has(material) || !!material.userData.blendFixtureLighting;

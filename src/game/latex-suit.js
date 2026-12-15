@@ -323,75 +323,76 @@ function extendNeckSkin(model,skin,neck,{coordinates,inverseSkinMatrix,contour,w
   }
   geometry.computeBoundingBox();
   geometry.computeBoundingSphere();
-  applyContinuousSkinFinish(skin.material);
+  applyContinuousSkinFinish(skin,model.getObjectByName('Neck'));
 }
 
-// The chest is an extension of the head mesh, so both areas use one pigment
-// and one incident-light sample. The local diffuse response still shows the
-// shape of the nose, jaw, neck and chest at every pose.
-function applyContinuousSkinFinish(material) {
-  material.normalMap = null;
-  material.roughnessMap = null;
-  material.aoMap = null;
-  material.onBeforeCompile = shader => {
-    shader.vertexShader = shader.vertexShader
+function applyContinuousSkinFinish(skin,neck) {
+  const {material}=skin;
+  const lightOrigin={value:new T.Vector3()};
+  material.normalMap=null;
+  material.roughnessMap=null;
+  material.aoMap=null;
+  material.userData.sharedSkinExposure=true;
+  skin.onBeforeRender=(_renderer,_scene,camera)=>{
+    lightOrigin.value.setFromMatrixPosition(neck.matrixWorld).applyMatrix4(camera.matrixWorldInverse);
+  };
+  material.onBeforeCompile=shader=>{
+    shader.uniforms.skinLightOrigin=lightOrigin;
+    shader.vertexShader=shader.vertexShader
       .replace('#include <common>', `#include <common>
         attribute float neckSkinBlend;
         varying float vNeckSkinBlend;
-        varying vec3 vSkinLightOrigin;`)
+        varying vec3 vSkinFormNormal;`)
       .replace('#include <begin_vertex>', `#include <begin_vertex>
         vNeckSkinBlend = neckSkinBlend;
-        vSkinLightOrigin = (modelViewMatrix * vec4(0., 1.50, 0., 1.)).xyz;`);
-    shader.fragmentShader = shader.fragmentShader
+        vSkinFormNormal = normal;`);
+    shader.fragmentShader=shader.fragmentShader
       .replace('#include <common>', `#include <common>
         varying float vNeckSkinBlend;
-        varying vec3 vSkinLightOrigin;`)
+        varying vec3 vSkinFormNormal;
+        uniform vec3 skinLightOrigin;`)
       .replace('#include <map_fragment>', T.ShaderChunk.map_fragment.replace(
         'diffuseColor *= sampledDiffuseColor;',
-        // Only facial marks use the atlas. Its baked skin shading never
-        // multiplies the selected complexion.
+        // Preserve the facial marks and fade them out before the exposed torso.
         `float facialMark = 1.0 - smoothstep(.32, .52, sampledDiffuseColor.r);
          diffuseColor.rgb *= 1.0 - .24 * facialMark * (1.0 - vNeckSkinBlend);
-         diffuseColor.a *= sampledDiffuseColor.a;`
+         diffuseColor.a *= mix(sampledDiffuseColor.a, 1.0, vNeckSkinBlend);`
       ))
-      .replace('#include <lights_fragment_end>', `#include <lights_fragment_end>
-        // Sample broad light at the base of the neck for the whole skin.
-        // This keeps small highlights and shadows on the local surface from
-        // turning into a different complexion across the zipper opening.
-        const vec3 skinLuma = vec3(.2126, .7152, .0722);
+      .replace('#include <opaque_fragment>', `
+        // Evaluate the incident light once for the complexion as a whole.
+        // The hospital rigs can cast hard shadows and highlights over just
+        // the jaw or chest. Those local BRDF terms made one mesh look two-toned.
         vec3 skinIrradiance = ambientLightColor;
         #if NUM_HEMI_LIGHTS > 0
-          for (int i = 0; i < NUM_HEMI_LIGHTS; i++)
+          for (int i = 0; i < NUM_HEMI_LIGHTS; i++) {
             skinIrradiance += mix(hemisphereLights[i].groundColor, hemisphereLights[i].skyColor, .5);
+          }
         #endif
         #if NUM_DIR_LIGHTS > 0
-          for (int i = 0; i < NUM_DIR_LIGHTS; i++)
+          for (int i = 0; i < NUM_DIR_LIGHTS; i++) {
             skinIrradiance += directionalLights[i].color * .38;
+          }
         #endif
         IncidentLight skinIncident;
         #if NUM_POINT_LIGHTS > 0
           for (int i = 0; i < NUM_POINT_LIGHTS; i++) {
-            getPointLightInfo(pointLights[i], vSkinLightOrigin, skinIncident);
+            getPointLightInfo(pointLights[i], skinLightOrigin, skinIncident);
             skinIrradiance += skinIncident.color * .30;
           }
         #endif
         #if NUM_SPOT_LIGHTS > 0
           for (int i = 0; i < NUM_SPOT_LIGHTS; i++) {
-            getSpotLightInfo(spotLights[i], vSkinLightOrigin, skinIncident);
+            getSpotLightInfo(spotLights[i], skinLightOrigin, skinIncident);
             skinIrradiance += skinIncident.color * .22;
           }
         #endif
-        float broadLight = dot(skinIrradiance, skinLuma) * RECIPROCAL_PI;
-        float localLight = dot(reflectedLight.indirectDiffuse + reflectedLight.directDiffuse, skinLuma)
-          / max(dot(diffuseColor.rgb, skinLuma), .0001);
-        // Use neutral irradiance so blue or amber highlights do not tint one
-        // part of the connected skin differently from the rest.
-        float lightRatio = max(.025, localLight / max(broadLight, .0001));
-        float skinLight = broadLight * pow(lightRatio, .57);
-        reflectedLight.indirectDiffuse = diffuseColor.rgb * skinLight;
-        reflectedLight.directDiffuse = vec3(0.);
-        reflectedLight.directSpecular *= .14;
-        reflectedLight.indirectSpecular *= .14;
+        // Neutral exposure leaves the player's selected pigment intact.
+        // Rest-pose normals provide gentle form shading through every animation.
+        float skinExposure = dot(skinIrradiance, vec3(.2126, .7152, .0722)) * RECIPROCAL_PI;
+        float facing = dot(normalize(vSkinFormNormal), normalize(vec3(.18, .69, .70)));
+        float skinForm = 1.0 + .16 * (facing - .50);
+        outgoingLight = diffuseColor.rgb * skinExposure * skinForm + totalEmissiveRadiance;
+        #include <opaque_fragment>
       `);
   };
 }

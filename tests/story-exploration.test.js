@@ -1,7 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {COUNTRIES,storyCountries,setPlayMode,countryFor,migrateInternational,pendingFlight,unlockedCountries,campaignProgress,recordInternationalResult} from '../src/game/international.js';
-import {readSave} from '../src/game/mission.js';
 
 test('only the next and previously completed Story hospitals can be selected',()=>{
  const save={internationalVersion:3,playMode:'story',completedCountryIds:[],campaignCompleted:0};
@@ -30,16 +29,4 @@ test('only the next and previously completed Story hospitals can be selected',()
  assert.deepEqual(storyCountries(save),COUNTRIES);
  assert.ok(setPlayMode(save,'freestyle','france'));
  assert.equal(countryFor(save).id,'france');
-});
-
-test('creator Story selection restores independently of campaign or Freeplay unlocks',()=>{
- const save={internationalVersion:3,playMode:'story',completedCountryIds:['france'],campaignCompleted:1};
- assert.deepEqual(storyCountries(save,true),COUNTRIES);
- assert.equal(setPlayMode(save,'story','england',true),true);
- assert.deepEqual(save.completedCountryIds,['france']);
- assert.equal(campaignProgress(save),1);
- assert.equal(setPlayMode(save,'freestyle','england',true),false);
- const storage={getItem:()=>JSON.stringify(save)};
- assert.equal(countryFor(readSave(storage,{exploreStory:true})).id,'england');
- assert.equal(countryFor(readSave(storage)).id,'nigeria');
 });

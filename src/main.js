@@ -1,7 +1,6 @@
 import { createApp } from 'vue';
 import App from './App.vue';
 import './style.css';
-import {hasCreatorLink, resolveCreatorAccess} from './game/creator-access.js';
 // QA packages are always quiet; normal packages retain the player's preferences.
 if (import.meta.env.MODE === 'native-test') {
   try {
@@ -11,11 +10,4 @@ if (import.meta.env.MODE === 'native-test') {
     localStorage.setItem(key, JSON.stringify(save));
   } catch {}
 }
-if (import.meta.env.MODE === 'github-pages') {
-  window.addEventListener('hashchange', () => {
-    if (hasCreatorLink(window.location)) window.location.reload();
-  });
-  resolveCreatorAccess(window).then(creatorAccess => createApp(App, {creatorAccess}).mount('#app'));
-} else {
-  createApp(App).mount('#app');
-}
+createApp(App).mount('#app');

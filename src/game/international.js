@@ -43,17 +43,17 @@ export function countryFor(save){
 export const STORY_EXPLORATION_UNLOCKED=Boolean(
  (import.meta.env?.DEV&&import.meta.env.VITE_KTD_PLAYER_MODE!=='1')||import.meta.env?.MODE==='native-test'
 );
-export function storyCountries(save){
- if(STORY_EXPLORATION_UNLOCKED)return COUNTRIES;
+export function storyCountries(save,exploreStory=STORY_EXPLORATION_UNLOCKED){
+ if(exploreStory)return COUNTRIES;
  const completed=completedCountries(save);
  const next=COUNTRIES.find(c=>!completed.includes(c.id));
  return COUNTRIES.filter(c=>c===next||completed.includes(c.id));
 }
 export function unlockedCountries(save){return COUNTRIES.filter(c=>completedCountries(save).includes(c.id));}
-export function setPlayMode(save,mode,id){
+export function setPlayMode(save,mode,id,exploreStory){
  if(!['story','freestyle'].includes(mode))return false;
  id=countryId(id);
- const available=mode==='story'?storyCountries(save):unlockedCountries(save);
+ const available=mode==='story'?storyCountries(save,exploreStory):unlockedCountries(save);
  if(id&&!(mode==='freestyle'&&id==='default')&&!available.some(c=>c.id===id))return false;
  save.playMode=mode;
  save.storyReplayId=mode==='story'&&id?id:null;
@@ -62,13 +62,13 @@ export function setPlayMode(save,mode,id){
  save.activeAssignment=null;
  return true;
 }
-export function migrateInternational(data){
+export function migrateInternational(data,exploreStory){
  data={...data,countryId:countryId(data.countryId),storyReplayId:countryId(data.storyReplayId),freeplayCountryId:countryId(data.freeplayCountryId),completedCountryIds:Array.isArray(data.completedCountryIds)?data.completedCountryIds.map(countryId):data.completedCountryIds,pendingTravel:data.pendingTravel?{from:countryId(data.pendingTravel.from),to:countryId(data.pendingTravel.to)}:null};
  const count=Math.min((data.internationalVersion>=3?COUNTRIES:LEGACY_COUNTRIES).length,Math.max(0,Math.floor(Number(data.campaignCompleted??data.completed)||0))),oldOrder=[LEGACY_COUNTRIES[1],LEGACY_COUNTRIES[0],...LEGACY_COUNTRIES.slice(2)];
  const ids=Array.isArray(data.completedCountryIds)?completedCountries(data):((data.internationalVersion||0)>=3?COUNTRIES:(data.internationalVersion||0)>=2?LEGACY_COUNTRIES:oldOrder).slice(0,count).filter(c=>COUNTRIES.some(n=>n.id===c.id)).map(c=>c.id);
  const country=COUNTRIES.find(c=>c.id===data.countryId&&ids.includes(c.id));
  const pending=data.pendingTravel,valid=pending&&COUNTRIES.some(c=>c.id===pending.from)&&COUNTRIES.some(c=>c.id===pending.to)&&pending.from!==pending.to;
- return {internationalVersion:3,completedCountryIds:data.completedCountryIds===null&&count===0?null:ids,campaignCompleted:data.campaignCompleted===null&&count===0?null:ids.length,storyReplayId:storyCountries({completedCountryIds:ids}).find(c=>c.id===data.storyReplayId)?.id||null,playMode:data.playMode==='freestyle'?'freestyle':'story',freeplayCountryId:COUNTRIES.some(c=>c.id===data.freeplayCountryId&&ids.includes(c.id))?data.freeplayCountryId:data.freeplayCountryId===undefined&&data.playMode==='freestyle'?country?.id||null:null,countryId:country?.id||COUNTRIES[0].id,pendingTravel:valid?{from:pending.from,to:pending.to}:null,countryAttempts:COUNTRIES.map((country,i)=>{const previous=(data.internationalVersion||0)>=3?COUNTRIES:(data.internationalVersion||0)>=2?LEGACY_COUNTRIES:oldOrder,index=previous.findIndex(c=>c.id===country.id);return index<0?0:Math.max(0,Math.floor(Number(data.countryAttempts?.[index])||0));})};
+ return {internationalVersion:3,completedCountryIds:data.completedCountryIds===null&&count===0?null:ids,campaignCompleted:data.campaignCompleted===null&&count===0?null:ids.length,storyReplayId:storyCountries({completedCountryIds:ids},exploreStory).find(c=>c.id===data.storyReplayId)?.id||null,playMode:data.playMode==='freestyle'?'freestyle':'story',freeplayCountryId:COUNTRIES.some(c=>c.id===data.freeplayCountryId&&ids.includes(c.id))?data.freeplayCountryId:data.freeplayCountryId===undefined&&data.playMode==='freestyle'?country?.id||null:null,countryId:country?.id||COUNTRIES[0].id,pendingTravel:valid?{from:pending.from,to:pending.to}:null,countryAttempts:COUNTRIES.map((country,i)=>{const previous=(data.internationalVersion||0)>=3?COUNTRIES:(data.internationalVersion||0)>=2?LEGACY_COUNTRIES:oldOrder,index=previous.findIndex(c=>c.id===country.id);return index<0?0:Math.max(0,Math.floor(Number(data.countryAttempts?.[index])||0));})};
 }
 export function recordInternationalResult(save,mission,success){
  save.completedCountryIds=completedCountries(save);save.campaignCompleted=save.completedCountryIds.length;save.internationalVersion=3;save.countryAttempts??=Array(COUNTRIES.length).fill(0);save.countryAttempts[mission.country.index]=(save.countryAttempts[mission.country.index]||0)+1;
